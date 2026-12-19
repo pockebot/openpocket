@@ -20,7 +20,22 @@ bash ios/DeviceLab/build.sh check
 bash ios/DeviceLab/build.sh signing '<开发团队ID>'
 ```
 
-- 第一个命令是宿主机的离线识别测试，用程序生成的图片，不连接设备。
+- 第一个命令把合成画面送入实际的 OCR、`CalculatorAgent` 和固定版本的 `PhoneActionRunner`，确认第三次观察才结束。送达回执是模拟的，测试中会分支验证回执失败、迟到、重复和超时后不重试。该命令禁止测试进程联网，不连接设备。
 - `check` 只编译不签名的主应用和扩展结构；`signing` 检查两个目标是否能使用现有团队配置签名。两者不包含 iOS 27 输入运行时，**不要当成交付 App 安装**。
 - 完整构建需要 [Xcode 27](https://developer.apple.com/documentation/Xcode-Release-Notes/xcode-27-release-notes)、Swift 6.4、Rust 的 arm64 iOS 和 iOS Simulator 目标、Python 3、Git、ripgrep 和固定的原生依赖。预先审阅并批准依赖获取，保留足够磁盘，然后运行 `DEVELOPER_DIR=/Applications/Xcode-27.app/Contents/Developer bash ios/DeviceLab/build.sh native`。此命令会按上游清单取得依赖，先构建并验证 XCFramework，再生成工程。追加已有团队 ID 才签名。若 Xcode 要求审核 Swift 宏或新条款，必须由有权限的人完成，禁止跳过。
 - Xcode 26 不能作为完整运行时的验收依据。自动化测试、类型检查与无签名构建成功均不等于真机验收。保留原版安装路径，未知状态不要自动重试输入。
+
+## 本地底层接口复验（可选）
+
+仅限已引入固定依赖、Rust 本机工具链和依赖缓存齐全的开发 Mac。先确保 `CELL_USE_ROOT` 指向上面的固定源码，DeviceHub 与 idevice 已按上游清单准备好。以下只在 macOS 上编译和运行离线库测试与 C 头文件约定检查，明确排除监听端口和连接真机的用例，不会生成 iOS XCFramework。若缺少缓存，应先取得安装许可。
+
+```sh
+RUSTC="$(rustup which rustc --toolchain stable)" \
+  CARGO_TARGET_DIR="$CELL_USE_ROOT/.build/offline-rust" CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 \
+  sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+  rustup run stable cargo test --locked --offline --jobs 3 \
+  --manifest-path "$CELL_USE_ROOT/.build/devicehub/Rust/Cargo.toml" \
+  --package device-hub-ffi --lib --test header_contract -- \
+  --skip pairing_listener_is_dual_stack_and_reports_a_real_ephemeral_port \
+  --skip live_ios_rsd_property_contract
+```
