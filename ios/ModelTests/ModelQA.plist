@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
+    <key>CFBundleDisplayName</key><string>OpenPocket Model QA</string>
+    <key>CFBundleIdentifier</key><string>ai.openpocket.qa.model</string>
+    <key>CFBundleExecutable</key><string>ModelQA</string>
+    <key>CFBundleName</key><string>ModelQA</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSRequiresIPhoneOS</key><true/>
+    <key>MinimumOSVersion</key><string>17.0</string>
+    <key>UILaunchScreen</key><dict/>
+</dict>
+</plist>
