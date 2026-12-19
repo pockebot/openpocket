@@ -4,6 +4,22 @@ import ImageIO
 import PhoneProbeCore
 import UniformTypeIdentifiers
 
+/// The user can choose a number, not a gesture, screen location or executable
+/// command. No leading zero: the intermediate display must change on each tap.
+struct CalculatorPlan: Equatable, Sendable {
+    let digits: String
+    static let demo = CalculatorPlan("77")!
+    init?(_ text: String) {
+        guard text.utf8.count == 2, text.first != "0",
+              text.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+        digits = text
+    }
+    var first: String { String(digits.prefix(1)) }
+    var second: String { String(digits.suffix(1)) }
+    var readings: [String] { ["0", first, digits] }
+    var progression: String { readings.joined(separator: " → ") }
+}
+
 /// Single-use visual policy for the Calculator lab. PhoneObservation carries
 /// pixels, not trusted app identity. The caller must restrict the test target.
 struct CalculatorAgent: PhoneAgent {
@@ -11,8 +27,8 @@ struct CalculatorAgent: PhoneAgent {
         case ended, sequence, stale, geometry, image, layout, labels, display
     }
 
-    private let run = Run()
-    init() {}
+    private let run: Run
+    init(plan: CalculatorPlan = .demo) { run = Run(plan: plan) }
 
     static var limits: PhoneActionRunner.Configuration {
         var config = PhoneActionRunner.Configuration()
@@ -36,11 +52,13 @@ struct CalculatorAgent: PhoneAgent {
     /// No suspension inside consume: concurrent requests (including through
     /// value copies of the agent) cannot both spend the same observation.
     private actor Run {
+        private let plan: CalculatorPlan
+        init(plan: CalculatorPlan) { self.plan = plan }
         private var ended = false
         private var seen: Set<UUID> = []
         private var firstFrame: PhoneFrame?
         private var lastDecision: Double?
-        private var firstSeven: (x: Double, y: Double)?
+        private var firstGrid: [String: ScreenText]?
 
         func consume(_ observation: PhoneObservation) throws -> PhoneDecision {
             guard !ended else { throw Rejection.ended }
@@ -63,22 +81,20 @@ struct CalculatorAgent: PhoneAgent {
             }
             if let lastDecision, frame.capturedAt <= lastDecision { throw Rejection.stale }
             try checkAge(frame)
-            let screen = try CalculatorAgent.inspect(observation)
-            guard screen.display == ["0", "7", "77"][index] else { throw Rejection.display }
-            if let firstSeven {
-                guard abs(screen.sevenX - firstSeven.x) < 0.015,
-                      abs(screen.sevenY - firstSeven.y) < 0.015 else { throw Rejection.geometry }
-            }
+            let (screen, grid) = try CalculatorAgent.inspect(observation, plan: plan)
+            guard screen.display == plan.readings[index] else { throw Rejection.display }
+            try CalculatorAgent.validateGrid(grid, against: firstGrid, plan: plan, screen: screen)
             try Task.checkCancellation()
             let now = try checkAge(frame)
             if index == 2 { return PhoneDecision(observation: observation, action: .finish) }
             if index == 0 {
                 firstFrame = frame
-                firstSeven = (screen.sevenX, screen.sevenY)
+                firstGrid = grid
             }
+            guard let key = grid[index == 0 ? plan.first : plan.second] else { throw Rejection.labels }
             lastDecision = now
             ended = false
-            return PhoneDecision(observation: observation, action: .tap(x: screen.sevenX, y: screen.sevenY))
+            return PhoneDecision(observation: observation, action: .tap(x: key.x, y: key.y))
         }
 
         @discardableResult
@@ -90,7 +106,20 @@ struct CalculatorAgent: PhoneAgent {
         }
     }
 
-    private static func inspect(_ observation: PhoneObservation) throws -> CalculatorScreen {
+    static func validateGrid(_ grid: [String: ScreenText], against first: [String: ScreenText]?,
+                             plan: CalculatorPlan, screen: CalculatorScreen) throws {
+        guard let seven = grid["7"], abs(seven.x - screen.sevenX) < 0.015,
+              abs(seven.y - screen.sevenY) < 0.015 else { throw Rejection.geometry }
+        for digit in ["7", plan.first, plan.second] {
+            guard let key = grid[digit], key.text == digit else { throw Rejection.labels }
+            if let first {
+                guard let original = first[digit], abs(key.x - original.x) < 0.015,
+                      abs(key.y - original.y) < 0.015 else { throw Rejection.geometry }
+            }
+        }
+    }
+
+    private static func inspect(_ observation: PhoneObservation, plan: CalculatorPlan) throws -> (CalculatorScreen, [String: ScreenText]) {
         let bytes = observation.screenshotPNG
         let frame = observation.frame
         guard (1...32_000_000).contains(bytes.count),
@@ -106,7 +135,6 @@ struct CalculatorAgent: PhoneAgent {
         try Task.checkCancellation()
         guard let screen = try CalculatorOCR.read(image).screen else { throw Rejection.layout }
         try Task.checkCancellation()
-        try CalculatorLabels.validate(image, screen: screen)
-        return screen
+        return (screen, try CalculatorLabels.validate(image, screen: screen, plan: plan))
     }
 }

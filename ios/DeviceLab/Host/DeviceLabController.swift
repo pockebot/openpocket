@@ -232,20 +232,23 @@ final class DeviceLabController {
     }
 
     func arm() {
-        guard view?.phase == .ready else { return }
+        guard let view, view.phase == .ready else { return }
         guard !background, UIApplication.shared.applicationState == .active,
               inputReady, fresh, tunnel.status == .connected, let session else {
             end(.failed, "连接未就绪或画面过期，未执行。"); return
         }
         let id = generation
-        let run = CellUseRuntime(runID: id, session: session, agent: CalculatorAgent(),
+        // Snapshot the exact digits disclosed at confirmation. Never read a
+        // later UI selection to decide the next key or label a previous result.
+        let plan = view.plan
+        let run = CellUseRuntime(runID: id, session: session, agent: CalculatorAgent(plan: plan),
                                  configuration: CalculatorAgent.limits)
         runtime = run
         run.onEnded = { [weak self, weak run] in
             guard let self, let run, self.generation == id else { return }
             let snapshot = run.snapshot
             if CalculatorAgent.verified(snapshot) {
-                self.end(.verified, "画面已核对 0 → 7 → 77。请在系统计算器再次核实。")
+                self.end(.verified, "画面已核对 \(plan.progression)。请在系统计算器再次核实。")
             } else {
                 let reason: String
                 switch snapshot.stopReason {

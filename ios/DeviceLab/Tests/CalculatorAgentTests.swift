@@ -115,7 +115,30 @@ enum CalculatorAgentTests {
                               ScreenText("AC", x: 0.383, y: 0.449), ScreenText("%", x: 0.618, y: 0.449),
                               ScreenText("9:41", x: 0.15, y: 0.045)]
         guard let screen = CalculatorScreen.detect(labels) else { preconditionFailure("Invalid grid fixture") }
-        try CalculatorLabels.check(labels, screen: screen, aspect: 0.46)
+        let grid = try CalculatorLabels.check(labels, screen: screen, aspect: 0.46)
+        precondition(grid.count == 10)
+        for number in 10...99 {
+            guard let plan = CalculatorPlan(String(number)) else { preconditionFailure("Valid target refused") }
+            precondition(plan.readings == ["0", String(number / 10), String(number)])
+            precondition(plan.second == String(number % 10))
+            try CalculatorAgent.validateGrid(grid, against: grid, plan: plan, screen: screen)
+            for key in [plan.first, plan.second] {
+                var changed = grid
+                guard let point = changed.removeValue(forKey: key) else { preconditionFailure("Missing key") }
+                do {
+                    try CalculatorAgent.validateGrid(changed, against: grid, plan: plan, screen: screen)
+                    preconditionFailure("Missing key accepted")
+                } catch is CalculatorAgent.Rejection {}
+                changed[key] = ScreenText(key, x: point.x + 0.02, y: point.y)
+                do {
+                    try CalculatorAgent.validateGrid(changed, against: grid, plan: plan, screen: screen)
+                    preconditionFailure("Moved key accepted")
+                } catch is CalculatorAgent.Rejection {}
+            }
+        }
+        for text in ["", "0", "00", "01", "7", "007", "777", "7.", "-7", "7 ", " 7", "7\n", "７７", "٧٧", "7+7"] {
+            precondition(CalculatorPlan(text) == nil)
+        }
         try groupedKeys(labels, screen: screen)
         for extra in [ScreenText("Contacts", x: 0.5, y: 0.04), ScreenText("Save", x: 0.853, y: 0.773),
                       ScreenText("AC", x: 0.148, y: 0.449), ScreenText("0", x: 0.383, y: 0.881),
