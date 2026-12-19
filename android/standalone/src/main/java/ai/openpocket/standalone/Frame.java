@@ -63,6 +63,8 @@ final class Frame {
                         || variation==InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE);
             boolean click = n.isClickable() && n.isEnabled() && !n.isEditable();
             boolean scroll = n.isScrollable() && n.isEnabled();
+            // Never include disabled or unsupported input values in the model's label set.
+            if (n.isEditable() && !editable) throw new IllegalArgumentException("不支持此输入框类型，已停止。");
             if (!text.isEmpty() || !desc.isEmpty() || editable || scroll) {
                 if (screen.items.size()>=Screen.MAX_ITEMS) throw new IllegalArgumentException("页面控件过多，已停止。");
                 Rect rect = new Rect();

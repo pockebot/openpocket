@@ -18,8 +18,10 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -34,6 +36,7 @@ public final class TaskService extends AccessibilityService {
     private LinearLayout panel;
     private Button accept, stop;
     private TextView description;
+    private ScrollView details;
     private WindowManager.LayoutParams position;
 
     static TaskService current() { return connected; }
@@ -41,6 +44,8 @@ public final class TaskService extends AccessibilityService {
 
     static final class Session {
         final Commands.Plan plan;
+        final ModelConfig model;
+        final List<String> executed=new ArrayList<>();
         final String target;
         final String label;
         final long started = SystemClock.elapsedRealtime();
@@ -51,9 +56,11 @@ public final class TaskService extends AccessibilityService {
         Screen proposal;
         Screen.Item proposedItem;
         int proposedWindow;
+        ModelClient pending;
         Commands.Step step;
-        Session(Commands.Plan plan,String target,String label) {
+        Session(Commands.Plan plan,ModelConfig model,String target,String label) {
             this.plan=plan;
+            this.model=model;
             this.target=target;
             this.label=label;
         }
@@ -83,15 +90,16 @@ public final class TaskService extends AccessibilityService {
         }
     }
 
-    void start(Commands.Plan plan, String pkg, String name) {
+    void start(Commands.Plan plan, ModelConfig model, String pkg, String name) {
         if (connected!=this || session!=null) throw new IllegalArgumentException("服务不可用或已有任务。");
         if (Safety.blockedPackage(pkg) || getPackageName().equals(pkg) || Safety.sensitive(name)
-                || (plan.isMath() && !Safety.calculator(pkg)) || plan.steps.isEmpty()) {
+                || (plan!=null && plan.isMath() && !Safety.calculator(pkg))
+                || (model==null)==(plan==null) || (plan!=null && plan.steps.isEmpty())) {
             throw new IllegalArgumentException("不支持该目标或任务。");
         }
         main.removeCallbacksAndMessages(null);
         hide();
-        session=new Session(plan,pkg,name);
+        session=new Session(plan,model,pkg,name);
         try {
             showPanel();
             update("等待 " + name + " 进入前台…");
@@ -157,7 +165,7 @@ public final class TaskService extends AccessibilityService {
     private Frame observe(Session s) {
         AccessibilityNodeInfo root=targetRoot(s);
         if (root==null) throw new IllegalArgumentException("目标不在前台，已停止。");
-        return new Frame(s.target,root,s.plan.isMath());
+        return new Frame(s.target,root,s.plan!=null && s.plan.isMath());
     }
 
     private void propose() {
@@ -165,6 +173,18 @@ public final class TaskService extends AccessibilityService {
         if (s==null) return;
         try {
             Screen screen=observe(s).screen;
+            if (s.model!=null) {
+                if (s.index>=ModelConfig.MAX_TURNS) {
+                    end("达到模型步骤上限，请手动检查");
+                    return;
+                }
+                s.pending=new ModelClient(s.model,screen,s.executed);
+                s.proposal=screen;
+                description.setText("发送以下内容给 " + s.model.endpoint.getHost() + "？\n"
+                        + "请滚动核对，含敏感内容请停止。\n" + s.pending.payload);
+                arm(s,screen,"发送");
+                return;
+            }
             if (s.index==s.plan.steps.size()) {
                 if (s.plan.isMath()) {
                     if (!screen.hasResult(s.plan.result)) end("未在结果栏核对到预期数值，请手动检查");
@@ -182,6 +202,37 @@ public final class TaskService extends AccessibilityService {
         catch (RuntimeException changed) { end("无法确认当前页面，已停止"); }
     }
 
+    private void askModel(Session s) {
+        ModelClient turn=s.pending;
+        update("正在向 " + s.model.endpoint.getHost()+" 请求下一步…");
+        s.lastInput=SystemClock.elapsedRealtime();
+        new Thread(() -> {
+            try {
+                Suggestion reply=turn.request();
+                main.post(() -> {
+                    if (session!=s || s.pending!=turn) return;
+                    s.pending=null;
+                    try {
+                        if (!s.proposal.sameFrame(observe(s).screen)) {
+                            end("等待模型时界面已改变，停止执行");
+                            return;
+                        }
+                        if (reply.answer!=null) {
+                            end("模型已结束，请手动核对");
+                            description.setText("模型回复（未核实）：" + reply.answer);
+                            return;
+                        }
+                        offer(s,s.proposal,reply.step,reply.item);
+                    } catch (RuntimeException changed) { end("无法在当前界面安全执行建议"); }
+                });
+            } catch (Exception invalid) {
+                main.post(() -> {
+                    if (session==s && s.pending==turn) end("模型连接失败或建议无效，未重试");
+                });
+            }
+        },"OpenPocket-model").start();
+    }
+
     private void offer(Session s, Screen screen, Commands.Step step, Screen.Item item) {
         String details=step.title();
         if (step.kind==Commands.Kind.TYPE) {
@@ -194,12 +245,19 @@ public final class TaskService extends AccessibilityService {
         s.proposedItem=item;
         s.proposedWindow=screen.windowId;
         s.step=step;
+        int count=s.plan==null?ModelConfig.MAX_TURNS:s.plan.steps.size();
+        description.setText(s.label+"  ·  "+(s.index+1)+"/"+count+"\n"+details);
+        arm(s,screen,"批准");
+    }
+
+    private void arm(Session s,Screen screen,String title) {
         s.approvalAvailableAt=SystemClock.elapsedRealtime()+500;
-        description.setText(s.label+"  ·  "+(s.index+1)+"/"+s.plan.steps.size()+"\n"+details);
-        accept.setText("批准");
+        accept.setText(title);
+        details.scrollTo(0,0);
         main.postDelayed(() -> {
             if (s==session && s.proposal==screen) {
                 accept.setEnabled(true);
+                if (details.canScrollVertically(1)) accept.setText("下页");
                 accept.setAlpha(1f);
             }
         },500);
@@ -209,11 +267,19 @@ public final class TaskService extends AccessibilityService {
         Session s=session;
         if (s==null || s.proposal==null || !accept.isEnabled()
                 || SystemClock.elapsedRealtime()<s.approvalAvailableAt) return;
+        if (details.canScrollVertically(1)) {
+            details.pageScroll(View.FOCUS_DOWN);
+            return;
+        }
         update("正在核对并执行…");
         try {
             Frame frame=observe(s);
             if (!s.proposal.sameFrame(frame.screen)) {
                 end("预览后页面有变，未执行该步");
+                return;
+            }
+            if (s.pending!=null) {
+                askModel(s);
                 return;
             }
             Screen.Item item=frame.screen.byId(s.proposedItem.id);
@@ -223,6 +289,7 @@ public final class TaskService extends AccessibilityService {
             }
             s.lastInput=SystemClock.elapsedRealtime();
             s.index++;
+            s.executed.add(s.step.kind.name());
             s.proposal=null;
             update("已执行 " + s.index + " 步，正在核对…");
             main.postDelayed(this::afterAction,650);
@@ -248,6 +315,7 @@ public final class TaskService extends AccessibilityService {
     }
 
     void cancel(String reason) {
+        if (session!=null && session.pending!=null) session.pending.cancel();
         if (session!=null) lastStatus=reason+"  ·  已执行 "+session.index+" 步";
         session=null;
         main.removeCallbacksAndMessages(null);
@@ -256,6 +324,7 @@ public final class TaskService extends AccessibilityService {
 
     private void end(String reason) {
         if (session==null) return;
+        if (session.pending!=null) session.pending.cancel();
         lastStatus=reason+"  ·  已执行 "+session.index+" 步";
         session=null;
         main.removeCallbacksAndMessages(null);
@@ -266,6 +335,7 @@ public final class TaskService extends AccessibilityService {
     }
 
     private void update(String text) {
+        details.scrollTo(0,0);
         description.setText(text);
         accept.setText("等待");
         accept.setEnabled(false);
@@ -276,8 +346,27 @@ public final class TaskService extends AccessibilityService {
         Ui ui=new Ui(this);
         panel=ui.stack(false);
         panel.setPadding(ui.dp(14),ui.dp(10),ui.dp(14),ui.dp(10));
+        panel.setOnApplyWindowInsetsListener((v,insets) -> {
+            android.graphics.Insets space=insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                    | android.view.WindowInsets.Type.displayCutout());
+            v.setPadding(ui.dp(14)+space.left,ui.dp(10)+space.top,ui.dp(14)+space.right,ui.dp(10)+space.bottom);
+            return insets;
+        });
         panel.setBackground(ui.shape(INK,18));
-        description=ui.line(panel,"",15,WHITE,true,0);
+        details=ui.add(panel,new ScrollView(this) {
+            @Override protected void onMeasure(int width,int height) {
+                int limit=getResources().getDisplayMetrics().heightPixels/3;
+                super.onMeasure(width,MeasureSpec.makeMeasureSpec(limit,MeasureSpec.AT_MOST));
+            }
+        },0);
+        description=ui.label("",15,WHITE,true);
+        details.addView(description);
+        details.setScrollbarFadingEnabled(false);
+        details.setOnScrollChangeListener((v,x,y,oldX,oldY) -> {
+            if (session!=null && accept!=null && accept.isEnabled()) {
+                accept.setText(v.canScrollVertically(1)?"下页":session.pending==null?"批准":"发送");
+            }
+        });
         description.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         LinearLayout row=ui.add(panel,ui.stack(true),6);
         stop=ui.button("停止",WHITE,RED,() -> cancel("手动停止"));

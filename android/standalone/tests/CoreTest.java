@@ -20,6 +20,10 @@ public final class CoreTest {
             throw new AssertionError("unexpected candidate");
         } catch (IllegalArgumentException expected) { tests++; }
     }
+    static void refused(Runnable action) {
+        try { action.run(); throw new AssertionError("unexpected acceptance"); }
+        catch (IllegalArgumentException expected) { tests++; }
+    }
     public static void main(String[] args) {
         Commands.Plan math = Commands.parse("请帮我计算 (12+3)*4");
         check(math.result.equals("60"));
@@ -105,6 +109,33 @@ public final class CoreTest {
                 throw new AssertionError("expected rejection");
             } catch (IllegalArgumentException expected) { tests++; }
         }
+        String url="https://example.invalid/v1/";
+        ModelConfig config=new ModelConfig(url,"example","fake","mark a sample");
+        check(config.endpoint.toString().equals(url+"chat/completions"));
+        check(new ModelConfig(config.endpoint.toString(),"m","k","read").endpoint.equals(config.endpoint));
+        for (String bad:new String[]{"https://a@b/v1","http://a","ftp://a","https://","https://a?x=123",
+                "https://a#fragment","https://a/v1/../api","https://a:0","https://a:65536","https://a/%20"}) {
+            refused(() -> new ModelConfig(bad,"example","fake","read"));
+        }
+        refused(() -> new ModelConfig(url,"m","key\nother","read"));
+        refused(() -> new ModelConfig(url,"m","fake","输入验证码"));
+        Screen modelScreen = new Screen(9);
+        modelScreen.items.add(times);
+        modelScreen.items.add(focused);
+        modelScreen.items.add(new Screen.Item("e4","","","x",false,false,false,true));
+        check(Suggestion.publicLabel(focused).isEmpty());
+        check(Suggestion.validate(modelScreen,"tap_element","elementId","e1").item==times);
+        check(Suggestion.validate(modelScreen,"type","text","test").item==focused);
+        check(Suggestion.validate(modelScreen,"swipe","direction","up").step.kind==Commands.Kind.SCROLL_DOWN);
+        check(Suggestion.validate(modelScreen,"finish","summary","done").answer.equals("done"));
+        refused(() -> Suggestion.validate(modelScreen,"swipe","direction","left"));
+        refused(() -> Suggestion.validate(modelScreen,"type","text","12345678"));
+        refused(() -> Suggestion.validate(modelScreen,"type","text","delete"));
+        refused(() -> Suggestion.validate(modelScreen,"tap_element","elementId","e3"));
+        refused(() -> Suggestion.validate(modelScreen,"tap_element","elementId","e9"));
+        refused(() -> Suggestion.validate(modelScreen,"shell","text","ls"));
+        modelScreen.items.add(new Screen.Item("e7","Multiply","","",false,false,true,false));
+        refused(() -> Suggestion.validate(modelScreen,"tap_element","elementId","e1"));
         System.out.println("OpenPocket standalone: " + tests + " checks passed");
     }
 }

@@ -19,6 +19,7 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
@@ -135,6 +136,10 @@ public final class MainActivity extends Activity {
         ui.line(help,"选好目标后，可输入「点击 计时器；向下浏览」或「输入 你好；检查 你好」。只操作一个前台应用，每一步都要你批准。",14,GRAY,false,8);
         access=ui.add(help,ui.button("了解并启用无障碍服务",PALE,TEAL,this::explainAccess),10);
         ui.line(help,"只打开应用可直接输入「打开 应用名」。打开、地图搜索、日历草稿及内置演练无需无障碍权限。",13,GRAY,false,8);
+        LinearLayout provider=ui.card(body,WHITE);
+        ui.line(provider,"模型规划  ·  可选",17,INK,true,0);
+        ui.line(provider,"先选择目标、在上方输入任务。使用你自己的兼容接口，每轮发送前可检查内容，模型建议也需单独批准。",14,GRAY,false,8);
+        ui.add(provider,ui.button("使用模型预览此任务",PEACH,ORANGE,this::model),12);
         ui.line(body,"任务内容不会保存到日志。语音输入由系统识别服务处理。",12,GRAY,false,22);
     }
 
@@ -187,10 +192,49 @@ public final class MainActivity extends Activity {
         if (read) message+="\n\n仅读取此应用的可见控件。每一步均需你批准，不会自动转入其他应用。";
         new AlertDialog.Builder(this).setTitle(read?"开始跨应用任务？":"打开应用？")
                 .setMessage(message).setNegativeButton("取消",null)
-                .setPositiveButton(read?"打开并预览":"打开",(d,w) -> launch(plan,app)).show();
+                .setPositiveButton(read?"打开并预览":"打开",(d,w) -> launch(plan,null,app)).show();
     }
 
-    private void launch(Commands.Plan plan, Targets.Target app) {
+    private void model() {
+        String prompt=goal.getText().toString().trim();
+        try { Safety.requireSafeCommand(prompt); }
+        catch (IllegalArgumentException bad) { show("请先输入不含敏感信息的简短任务，最多 120 字。"); return; }
+        if (target==null) { show("请先选择目标。"); pickTarget(); return; }
+        if (TaskService.current()==null) { explainAccess(); return; }
+        Targets.Target app=target;
+        ScrollView holder=new ScrollView(this);
+        LinearLayout form=ui.stack(false);
+        form.setPadding(ui.dp(18),ui.dp(12),ui.dp(18),ui.dp(12));
+        holder.addView(form);
+        ui.line(form,app.title()+"\n"+prompt,15,INK,true,0);
+        ui.line(form,"输入可信的 Chat Completions 兼容服务。密钥仅用于本次任务，不保存。使用服务可能产生费用。",14,GRAY,false,8);
+        EditText url=ui.add(form,ui.field("https://服务商地址/v1"),12);
+        url.setSingleLine();
+        url.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        EditText name=ui.add(form,ui.field("模型标识"),8);
+        name.setSingleLine();
+        EditText key=ui.add(form,ui.field("API 密钥（仅本次）"),8);
+        key.setSingleLine();
+        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        key.setSaveEnabled(false);
+        ui.line(form,"每轮预览后才会发送目标、已执行的动作类型和可见短标签（不发截图或输入框内容）。请手动检查并停止含有隐私的任务。最多 12 轮。",14,GRAY,false,10);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("配置本次模型任务")
+                .setView(holder).setNegativeButton("取消",null).setPositiveButton("打开并预览",null).create();
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.setOnDismissListener(d -> key.setText(""));
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                ModelConfig config=new ModelConfig(url.getText().toString().trim(),name.getText().toString().trim(),
+                        key.getText().toString(),prompt);
+                dialog.dismiss();
+                launch(null,config,app);
+            } catch (IllegalArgumentException invalid) { show(invalid.getMessage()); }
+        });
+    }
+
+    private void launch(Commands.Plan plan, ModelConfig config, Targets.Target app) {
         TaskService service=TaskService.current();
         Intent launch=getPackageManager().getLaunchIntentForPackage(app.pkg);
         if (launch==null || launch.getComponent()==null || !app.pkg.equals(launch.getComponent().getPackageName())) {
@@ -198,13 +242,14 @@ public final class MainActivity extends Activity {
             return;
         }
         try {
-            if (!plan.steps.isEmpty()) {
+            boolean read=config!=null || !plan.steps.isEmpty();
+            if (read) {
                 if (service==null) { show("服务未连接。"); return; }
-                service.start(plan,app.pkg,app.name);
+                service.start(plan,config,app.pkg,app.name);
             }
             startActivity(launch);
             state.setText("已请求打开 "+app.name);
-            activity.setText(plan.steps.isEmpty()?"未读取该应用内容。":"切换应用会停止任务。");
+            activity.setText(read?"切换应用会停止任务。":"未读取该应用内容。");
             seenStatus="";
         } catch (IllegalArgumentException | ActivityNotFoundException | SecurityException failed) {
             if (service!=null) service.cancel("未能打开目标应用");
