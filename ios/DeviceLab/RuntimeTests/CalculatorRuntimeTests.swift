@@ -1,5 +1,6 @@
 import CellUse
 import CellUseRuntime
+import CoreGraphics
 import DeviceHubClient
 import DeviceHubCore
 import Foundation
@@ -13,6 +14,8 @@ private final class CalculatorSession {
     private enum Failure: Error { case noAcknowledgement }
     private let frames = AsyncStream<RemoteDisplayFrame>.makeStream()
     private let session: DeviceSession
+    private let feed = CalculatorFeed()
+    private var duringDecision: CGImage?
     private var relay: Task<Void, Never>?
     private var received = 0
     private(set) var ended = 0
@@ -35,7 +38,13 @@ private final class CalculatorSession {
         relay = Task { [weak self, session] in
             for await frame in session.frames {
                 guard let self else { return }
-                runtime.receive(frame, inputReady: true)
+                feed.receive(frame, inputReady: true, into: runtime)
+                if let image = duringDecision, runtime.snapshot.status == .deciding {
+                    // Same MainActor turn, before the runtime's async agent can
+                    // issue a command. Stamp this separately decoded sample now.
+                    duringDecision = nil
+                    feed.receive(sample(image), inputReady: true, into: runtime)
+                }
                 received += 1
             }
         }
@@ -60,21 +69,31 @@ private final class CalculatorSession {
         try #require(condition(), "Timed out: \(runtime.snapshot.status), \(runtime.snapshot.stopReason ?? "-")")
     }
 
-    /// A new timestamp per sample matters: the production runner requires
-    /// two fresh frames at each of the three display states.
-    func present(_ display: String) async throws {
+    private func image(_ display: String) throws -> CGImage {
         let data = CalculatorFixture(display: display).png()
         let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
-        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        return try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    }
+
+    private func sample(_ image: CGImage) -> RemoteDisplayFrame {
+        let metadata = ScreenshotMetadata(
+            generation: SessionGeneration(rawValue: session.id.rawValue), receivedAt: Date(),
+            pixelSize: PixelSize(width: image.width, height: image.height), orientation: .portrait
+        )
+        return RemoteDisplayFrame(metadata: .screenshot(metadata), image: image)
+    }
+
+    /// A new timestamp per sample matters: the production runner requires
+    /// two fresh frames at each of the three display states.
+    func present(_ display: String, duringDecision nextDisplay: String? = nil) async throws {
+        let base = try image(display)
+        if let nextDisplay { duringDecision = try image(nextDisplay) }
         for _ in 0..<CalculatorAgent.limits.requiredFrames {
             let next = received + 1
-            let metadata = ScreenshotMetadata(
-                generation: SessionGeneration(rawValue: session.id.rawValue), receivedAt: Date(),
-                pixelSize: PixelSize(width: image.width, height: image.height), orientation: .portrait
-            )
-            frames.continuation.yield(RemoteDisplayFrame(metadata: .screenshot(metadata), image: image))
+            frames.continuation.yield(sample(base))
             try await waitFor { received == next }
         }
+        try #require(duringDecision == nil, "Never reached the decision window")
         try await waitFor { runtime.snapshot.status != .deciding && runtime.snapshot.status != .delivering }
     }
 
@@ -96,6 +115,34 @@ private final class CalculatorSession {
         relay?.cancel()
         await session.disconnect()
         await relay?.value
+    }
+}
+
+@Test(arguments: ["7", "0"]) @MainActor
+func calculatorRechecksSameSizeFramesDuringDecision(newDisplay: String) async throws {
+    let fixture = CalculatorSession()
+    try await fixture.exercise {
+        try await fixture.present("0", duringDecision: newDisplay)
+        let result = fixture.runtime.snapshot
+        #expect(result.observations.count == 1)
+        if newDisplay == "7" {
+            #expect(result.status == .stopped)
+            #expect(result.stopReason == "screenChangedDuringDecision")
+            #expect(result.inputs.isEmpty)
+            try await fixture.present("0")
+            #expect(fixture.commands.isEmpty && fixture.ended == 1)
+        } else {
+            #expect(result.status == .observing)
+            #expect(result.stopReason == nil)
+            #expect(result.acceptedTapCount == 1)
+            #expect(fixture.commands.count == 1 && fixture.ended == 0)
+            for display in ["7", "77"] {
+                try await Task.sleep(for: .seconds(CalculatorAgent.limits.afterTapDelay))
+                try await fixture.present(display, duringDecision: display)
+            }
+            #expect(CalculatorAgent.verified(fixture.runtime.snapshot))
+            #expect(fixture.commands.count == 2 && fixture.ended == 1)
+        }
     }
 }
 
