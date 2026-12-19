@@ -36,14 +36,16 @@ private struct PocketHome: View {
 
     var body: some View {
         TabView {
+            #if OPENPOCKET_DEVICE_LAB
+            if #available(iOS 27, *) {
+                DeviceLabView()
+                    .tabItem { Label("手机控制", systemImage: "iphone.gen3") }
+            }
+            #endif
             TaskView()
                 .tabItem { Label("助手", systemImage: "sparkles") }
             WorkspaceView()
                 .tabItem { Label("口袋", systemImage: "tray.full.fill") }
-            #if OPENPOCKET_DEVICE_LAB
-            DeviceLabView()
-                .tabItem { Label("开发者验证", systemImage: "iphone.gen3") }
-            #endif
         }
         .environment(workspace)
         .environment(session)

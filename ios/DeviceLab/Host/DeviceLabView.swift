@@ -10,6 +10,18 @@ struct DeviceLabView: View {
         NavigationStack {
             List {
                 Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("仅限系统计算器", systemImage: "number.square.fill")
+                            .font(.headline)
+                            .foregroundStyle(.tint)
+                        Text("0 → 7 → 77")
+                            .font(.largeTitle.monospacedDigit().bold())
+                            .accessibilityLabel("目标读数：零、七、七十七")
+                        Text("识别数字键，尝试点两次 7。每次点按后核对读数，不支持其他应用或任务。")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 4)
                     HStack(spacing: 12) {
                         if model.phase.isWaiting { ProgressView() }
                         Text(model.phase.title)
@@ -26,17 +38,18 @@ struct DeviceLabView: View {
 
                 Section {
                     controls
+                } header: {
+                    Text(model.phase.step)
+                        .accessibilityIdentifier("lab.progress")
                 }
 
-                Section("验证范围") {
-                    Label("系统计算器 · 0 → 7 → 77", systemImage: "number.square")
-                        .font(.headline)
-                    Text("只验证两次点击数字 7。仅按画面匹配，不能可靠核验前台应用身份，可能误识别。不要切到其他应用或接收敏感通知。")
+                Section("操作范围与隐私") {
+                    Text("仅按画面匹配，不能可靠核验前台应用身份，可能误识别。验证期间不要切到其他应用或接收敏感通知。")
                     Text("画面只在本机处理，不上传、不存图。验证时 OpenPocket 会短暂进入后台，切回即停止验证。停止连接只关闭本应用的隧道。")
                 }
                 .font(.subheadline)
             }
-            .navigationTitle("开发者验证")
+            .navigationTitle("手机控制")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if model.phase.canStop {
@@ -85,14 +98,19 @@ struct DeviceLabView: View {
             if model.phase != .idle {
                 Text("如需再次验证，请先把系统计算器清零并确认画面无敏感内容，然后返回此页重新连接、重新授权。")
             }
-            Text("仅连接刚配对的这台 iPhone。请本人确认系统 VPN 许可，可能影响已有 VPN 连接。此步不会读取画面。")
+            Text("请先确认本机已启用开发者模式、开发者服务就绪并已连接 Wi-Fi。按系统提示允许本地网络访问。")
+            Text("请本人在系统弹窗中核对并允许 OpenPocket 添加 VPN 配置。此步不读取画面，可能中断现有 VPN。")
             Button(model.phase == .idle ? "启用本机隧道" : "重新启用本机隧道") {
                 model.controller.enableTunnel()
             }
             .accessibilityIdentifier("lab.tunnel")
+            Label("首次使用需在本机设置中配对。已配对可跳过。", systemImage: "2.circle")
+            Label("将计算器清零并保持竖屏，再回来授权画面连接。", systemImage: "3.circle")
+            Label("单独确认本次点按，立即切到计算器，等待显示 77。", systemImage: "4.circle")
         case .connecting:
             Text("等待系统授权和本机隧道连接。请留在此页。")
         case .unpaired:
+            Text("点按下方按钮后，前往本机「设置 → 隐私与安全性 → 开发者模式」，选择 OpenPocket。")
             Text("只在本机系统设置中输入配对码。若同意通知，切到设置后可能临时显示配对码，请留意锁屏隐私。不要转发或告诉他人。")
             Button("与本机配对") { model.controller.pair() }
                 .accessibilityIdentifier("lab.pair")
@@ -105,6 +123,7 @@ struct DeviceLabView: View {
                     .textSelection(.disabled)
             }
         case .paired:
+            Text("现在打开系统计算器，保持竖屏并清零至 0。确认无敏感内容，直接切回这里，再点下方按钮。")
             Text("连接后将立即在本机采集当前 OpenPocket 画面以确认连接，暂不识别按键。请先移除敏感内容。未开始验证时，切到后台即停止。")
             Button("允许读取本应用画面并连接") { model.controller.connect() }
                 .accessibilityIdentifier("lab.connect")
@@ -112,6 +131,7 @@ struct DeviceLabView: View {
             Text("正在接收本应用画面，尚未识别按键。请保持前台。")
         case .ready:
             Text("当前正在接收本应用画面。只在系统计算器已清零、无敏感内容且可直接切换时开始。")
+            Text("授权后立即切到系统计算器。进入后台 4 秒后开始识别，请保持竖屏，不要手动点按。")
             Toggle("我确认已准备好，只授权本次在后台识别计算器画面并点击两次 7。", isOn: $consent)
                 .accessibilityIdentifier("lab.consent")
             Button("开始验证 0 → 7 → 77") { confirming = true }
@@ -132,6 +152,17 @@ struct DeviceLabView: View {
 }
 
 private extension DeviceLabModel.Phase {
+    var step: String {
+        switch self {
+        case .idle, .connecting: return "1 / 4 · 启用本机 VPN 隧道"
+        case .unpaired, .pairing: return "2 / 4 · 配对这台 iPhone"
+        case .paired, .starting: return "3 / 4 · 准备计算器并连接画面"
+        case .ready, .armed, .running: return "4 / 4 · 单次授权与验证"
+        case .stopping: return "结束本次连接"
+        case .stopped, .failed, .verified: return "重新开始 · 1 / 4 本机 VPN 隧道"
+        }
+    }
+
     var isWaiting: Bool {
         switch self {
         case .connecting, .pairing, .starting, .armed, .running, .stopping: return true
