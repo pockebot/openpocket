@@ -10,18 +10,25 @@ if [[ ! -r "$jar" || ! -x "$bt/aapt2" ]]; then
   echo "Requires an existing Android SDK platform 36 and build-tools 36.0.0." >&2
   exit 1
 fi
-[[ ! -L build && ! -L .test-signing && ! -L build/OpenPocket.apk ]] || exit 1
+case "${1:-}" in
+  "") source_dir=src/main; java_dir=src/main/java; pkg=ai/openpocket/standalone; apk=OpenPocket ;;
+  --fixture) source_dir=tests/lab; java_dir=tests/lab/java; pkg=ai/openpocket/standalone/lab; apk=TestLab ;;
+  *) echo "Usage: bash build.sh [--fixture]" >&2; exit 1 ;;
+esac
+[[ ! -L build && ! -L .test-signing && ! -L build/"$apk".apk ]] || exit 1
 mkdir -p build .test-signing
 work=$(mktemp -d build/compile.XXXXXXXX)
 mkdir -p "$work"/{classes,gen,dex,res/drawable-nodpi}
-cp -R src/main/res/. "$work/res/"
-cp ../../frontend/public/openpocket-logo.png "$work/res/drawable-nodpi/pocket.png"
+if [[ "$apk" == OpenPocket ]]; then
+  cp -R src/main/res/. "$work/res/"
+  cp ../../frontend/public/openpocket-logo.png "$work/res/drawable-nodpi/pocket.png"
+fi
 "$bt/aapt2" compile --dir "$work/res" -o "$work/res.zip"
-"$bt/aapt2" link --manifest src/main/AndroidManifest.xml -I "$jar" -o "$work/base.apk" \
+"$bt/aapt2" link --manifest "$source_dir/AndroidManifest.xml" -I "$jar" -o "$work/base.apk" \
   --java "$work/gen" --auto-add-overlay "$work/res.zip"
 javac --release 11 -encoding UTF-8 -classpath "$jar" -d "$work/classes" \
-  src/main/java/ai/openpocket/standalone/*.java "$work"/gen/ai/openpocket/standalone/R.java
-"$bt/d8" --output "$work/dex" --lib "$jar" --min-api 30 "$work"/classes/ai/openpocket/standalone/*.class
+  "$java_dir/$pkg"/*.java "$work/gen/$pkg/R.java"
+"$bt/d8" --output "$work/dex" --lib "$jar" --min-api 30 "$work/classes/$pkg"/*.class
 zip -q -j "$work/base.apk" "$work/dex/classes.dex"
 "$bt/zipalign" -f 4 "$work/base.apk" "$work/aligned.apk"
 ks=.test-signing/standalone.p12
@@ -33,5 +40,5 @@ fi
 "$bt/apksigner" sign --ks "$ks" --ks-pass pass:android --ks-key-alias local-debug \
   --out "$work/signed.apk" "$work/aligned.apk"
 "$bt/apksigner" verify --verbose --print-certs "$work/signed.apk"
-mv "$work/signed.apk" build/OpenPocket.apk
-shasum -a 256 build/OpenPocket.apk
+mv "$work/signed.apk" "build/$apk.apk"
+shasum -a 256 "build/$apk.apk"
