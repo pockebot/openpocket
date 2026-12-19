@@ -1,0 +1,17 @@
+{
+  "fill": { "solid": "srgb:0.03922,0.16471,0.18824,1.00000" },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "Pocket.svg",
+          "name": "Pocket",
+          "glass": false
+        }
+      ],
+      "shadow": { "kind": "neutral", "opacity": 0.25 },
+      "specular": false
+    }
+  ],
+  "supported-platforms": { "squares": "shared" }
+}
