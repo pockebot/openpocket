@@ -27,3 +27,6 @@ opensrc/
 
 # local workspace instructions
 AGENTS.md
+
+# Personal development signatures, test packages, acceptance receipts
+/output/mobile/
