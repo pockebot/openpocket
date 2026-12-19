@@ -6,7 +6,7 @@ import Vision
 /// The upstream numeric-grid recognizer ignores words and unrelated labels.
 /// A second, local pass must independently match the readout and controls.
 enum CalculatorLabels {
-    private static func recognize(_ image: CGImage) throws -> [VNRecognizedTextObservation] {
+    static func recognize(_ image: CGImage) throws -> [VNRecognizedTextObservation] {
         try Task.checkCancellation()
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
@@ -80,7 +80,7 @@ enum CalculatorLabels {
         let inspection = CalculatorScreen.inspect(labels)
         if recover, inspection.reason == "incompleteOrAmbiguousGrid",
            !inspection.missingDigits.isEmpty, inspection.ambiguousDigits.isEmpty {
-            let (detected, grid) = try inspectGlyphs(image, full: full)
+            let (detected, grid) = try inspectGlyphs(image, full: full, allowSupplement: true)
             // Row detections must agree independently, including every
             // partial row. A crop cannot hide or replace a conflicting key.
             let rowHits = labels.filter { $0.y >= 0.49 && $0.y < 0.825 && $0.x < 0.78 }
@@ -102,7 +102,8 @@ enum CalculatorLabels {
     // Third segmentation of the same frame, only after *omissions* in both
     // the upstream grid and the row scan. This never recovers an explicit
     // conflict, an ambiguous digit or a failed label/geometry check.
-    static func inspectGlyphs(_ image: CGImage, full: [ScreenText]? = nil) throws -> (CalculatorScreen, [String: ScreenText]) {
+    static func inspectGlyphs(_ image: CGImage, full: [ScreenText]? = nil,
+                              allowSupplement: Bool = false) throws -> (CalculatorScreen, [String: ScreenText]) {
         let vision = try full ?? fullLabels(image)
         try Task.checkCancellation()
         guard let raster = DigitGlyphs(image) else { throw CalculatorAgent.Rejection.image }
@@ -124,10 +125,25 @@ enum CalculatorLabels {
                 readings.append(ScreenText(hit.text, x: hit.x, y: hit.y))
             }
         }
-        return try reconcile(vision, with: readings, aspect: aspect)
+        return try reconcile(vision, with: readings, aspect: aspect, supplementary: allowSupplement ? {
+            try scaledLabels(image)
+        } : nil)
     }
 
-    static func reconcile(_ vision: [ScreenText], with readings: [ScreenText], aspect: Double)
+    private static func scaledLabels(_ image: CGImage) throws -> [ScreenText] {
+        try Task.checkCancellation()
+        let width = image.width * 3 / 4, height = image.height * 3 / 4
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw CalculatorAgent.Rejection.image }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let scaled = context.makeImage() else { throw CalculatorAgent.Rejection.image }
+        return try fullLabels(scaled)
+    }
+
+    static func reconcile(_ vision: [ScreenText], with readings: [ScreenText], aspect: Double,
+                          supplementary: (() throws -> [ScreenText])? = nil)
         throws -> (CalculatorScreen, [String: ScreenText]) {
         guard readings.count == 11, let readout = readings.first, let screen = CalculatorScreen.detect(readings)
         else { throw CalculatorAgent.Rejection.layout }
@@ -149,9 +165,14 @@ enum CalculatorLabels {
         }
         // Even if the readout was missed, independent whole-frame OCR must
         // corroborate the grid, a clear button and at least one operation.
-        guard observed.count >= 4 else { throw CalculatorAgent.Rejection.labels }
         let keys = try check(anchors + readings, screen: screen, aspect: aspect)
         guard keys.count == 10 else { throw CalculatorAgent.Rejection.labels }
+        // One independent pass on the very same frame. The original already
+        // had to pass every other check; never pool counts or change tap centers.
+        if observed.count < 4 {
+            guard let supplementary, !observed.isEmpty else { throw CalculatorAgent.Rejection.labels }
+            _ = try reconcile(supplementary(), with: readings, aspect: aspect)
+        }
         return (screen, keys)
     }
 

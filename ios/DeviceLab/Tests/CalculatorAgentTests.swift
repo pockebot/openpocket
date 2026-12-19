@@ -177,6 +177,20 @@ enum CalculatorAgentTests {
         let minimal = Array(digits.prefix(4)) + [labels[11], labels[12]]
         let partial = try CalculatorLabels.reconcile(minimal, with: readings, aspect: 0.46)
         precondition(partial.0.display == "0" && partial.1.count == 10)
+        let sparse = Array(minimal.dropFirst())
+        let scaled = try CalculatorLabels.reconcile(sparse, with: readings, aspect: 0.46) { minimal }
+        precondition(scaled.1.count == 10 && scaled.1["7"]?.x == digits[0].x)
+        let complementary = Array(digits.suffix(3)) + [labels[11], labels[12]]
+        for invalid in [complementary, Array(minimal.dropLast()), minimal + [digits[1]],
+                        minimal + [ScreenText("6", x: 0.148, y: 0.773)]] {
+            precondition((try? CalculatorLabels.reconcile(sparse, with: readings, aspect: 0.46) { invalid }) == nil)
+        }
+        for conflict in [Array(sparse.dropLast()), sparse + [ScreenText("Pin", x: 0.31, y: 0.33)],
+                         sparse + [ScreenText("0", x: 0.148, y: 0.773)], sparse + [digits[1]]] {
+            precondition((try? CalculatorLabels.reconcile(conflict, with: readings, aspect: 0.46) {
+                preconditionFailure("Retried after a contradiction")
+            }) == nil)
+        }
         for invalid in [Array(minimal.dropFirst()), Array(minimal.dropLast()), minimal + [digits[0]],
                         minimal + [ScreenText("6", x: 0.148, y: 0.773)],
                         minimal + [ScreenText("9", x: 0.91, y: 0.345)],
