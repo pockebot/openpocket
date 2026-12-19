@@ -20,6 +20,7 @@ struct ScreenAssistantView: View {
                     PhotosPicker(selection: $selection, matching: .images) {
                         Label(reading == nil ? "选择一张截图" : "换一张截图", systemImage: "photo.on.rectangle")
                     }
+                    .disabled(review || scanning)
                     #if DEBUG && targetEnvironment(simulator)
                     if UITestIsolation.id != nil, reading == nil, selection == nil, !scanning {
                         Button("识别测试图") { Task { await recognizeFixture() } }
@@ -70,9 +71,10 @@ struct ScreenAssistantView: View {
                     }
                 }
             }
+            .interactiveDismissDisabled(review)
             .navigationTitle("画面助手")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("完成") { dismiss() } }
+            .toolbar { Button("完成") { dismiss() }.disabled(review) }
             .scrollDismissesKeyboard(.interactively)
         }
         .overlay {
