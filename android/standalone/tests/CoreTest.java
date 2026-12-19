@@ -136,6 +136,28 @@ public final class CoreTest {
         check(!screen.hasResult("12"));
         screen.items.add(new Screen.Item("e4","60","","calc:id/result:1",false,false,false,false));
         check(screen.hasResult("60"));
+        Screen pixel = new Screen(40);
+        String calculator = "com.google.android.calculator:id/";
+        pixel.items.add(new Screen.Item("e1","","无任何公式",calculator+"formula:edit",false,false,false,false));
+        pixel.items.add(new Screen.Item("e2","","没有任何结果",calculator+"result_preview:label",false,false,false,false));
+        String[] buttons = {"7", "加", "8", "等于"};
+        String[] ids = {"digit_7","op_add","digit_8","eq"};
+        Commands.Plan sum=Commands.parse("打开 com.google.android.calculator；计算 7+8");
+        check(sum.isMath() && sum.result.equals("15") && sum.steps.size()==4);
+        for (int n=0;n<buttons.length;n++) {
+            Screen.Item button=new Screen.Item("b"+n,"",buttons[n],calculator+ids[n]+":button",false,false,true,false);
+            pixel.items.add(button);
+            check(pixel.resolve(sum.steps.get(n),true)==button);
+        }
+        check(pixel.cleanCalculator());
+        pixel.items.add(new Screen.Item("e3","15","",calculator+"result_preview:label",false,false,false,false));
+        check(!pixel.hasResult("15") && !pixel.cleanCalculator());
+        pixel.items.remove(pixel.items.size()-1);
+        pixel.items.add(new Screen.Item("e4","15","",calculator+"result_final:label",false,false,false,false));
+        check(pixel.hasResult("15") && !pixel.hasResult("5"));
+        pixel.items.remove(pixel.items.size()-1);
+        pixel.items.add(new Screen.Item("e5","−","",calculator+"formula:edit",false,false,true,false));
+        check(!pixel.cleanCalculator());
         check(Handoff.parse("地图搜索：人民广场").value.equals("人民广场"));
         check(Handoff.parse("在地图搜索北京").value.equals("北京"));
         check(Handoff.parse("map Hong Kong").map);

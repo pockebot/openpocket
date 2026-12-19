@@ -83,6 +83,8 @@ final class Screen {
 
     boolean cleanCalculator() {
         for (Item item:items) {
+            if (item.identity.matches("[^:]+:id/(formula|result|result_final|result_preview|result_view):.*")
+                    && !item.text.isEmpty() && !item.text.equals("0")) return false;
             if (!item.clickable && !item.label().isEmpty()
                     && !item.label().equals("0") && item.label().matches(".*[0-9].*")) return false;
         }
@@ -92,7 +94,7 @@ final class Screen {
     boolean hasResult(String result) {
         for (Item item:items) {
             if (item.clickable || item.editable
-                    || !item.identity.matches("(?i)[^:]+:id/(result|result_final|result_preview|result_view):.*")) continue;
+                    || !item.identity.matches("(?i)[^:]+:id/(result|result_final|result_view):.*")) continue;
             String t=Arithmetic.narrow(item.label()).trim().replace('−','-');
             if (t.equals(result) || t.equals("="+result) || t.equals("= "+result)) return true;
         }
