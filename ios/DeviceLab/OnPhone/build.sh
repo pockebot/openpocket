@@ -55,9 +55,9 @@ codesign --verify --deep --strict "$app"
 [[ -s "$app/embedded.mobileprovision" ]]
 [[ $(plutil -extract CFBundleIdentifier raw "$app/Info.plist") == ai.openpocket.mobile ]]
 [[ $(plutil -extract CFBundleShortVersionString raw "$app/Info.plist") == 0.2.4 ]]
-[[ $(plutil -extract CFBundleVersion raw "$app/Info.plist") == 6 ]]
-entitlements=$(codesign -d --entitlements - "$app" | plutil -convert xml1 -o - -)
-codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx "TeamIdentifier=$team"
+[[ $(plutil -extract CFBundleVersion raw "$app/Info.plist") == 7 ]]
+entitlements=$(codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -convert xml1 -o - -)
+codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx "TeamIdentifier=$team" >/dev/null
 extensions=$(find "$app" -name '*.appex' -print)
 if [[ -n "$extensions" ]] ||
    grep -Eq 'networkextension|packet-tunnel-provider|com\.apple\.developer\.networking\.vpn' <<<"$entitlements"; then

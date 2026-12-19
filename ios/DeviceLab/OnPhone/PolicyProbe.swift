@@ -54,8 +54,8 @@ enum PolicyProbe {
                 }
                 guard let image = context.makeImage(), let read = try? CalculatorOCR.read(image) else { continue }
                 let d = read.diagnostics
-                let second = read.screen.flatMap { try? CalculatorLabels.validate(image, screen: $0) }
-                checks.append("\(w) \(invert ? "light" : "dark") \(d.reason):\(d.missingDigits.joined()) \(second?.count ?? -1)")
+                let row = rowStatus(image, expected: "0")
+                checks.append("\(w) \(invert ? "light" : "dark") columns:\(d.reason):\(d.missingDigits.joined()) rows:\(row)")
             }
         }
         return checks.joined(separator: "\n")
@@ -124,7 +124,19 @@ enum PolicyProbe {
               let cg = CGImageSourceCreateImageAtIndex(source, 0, nil),
               let read = try? CalculatorOCR.read(cg) else { return "no reading" }
         let d = read.diagnostics
-        return "\(d.reason) missing:\(d.missingDigits.joined()) ambiguous:\(d.ambiguousDigits.joined())"
+        return "columns:\(d.reason) missing:\(d.missingDigits.joined()) ambiguous:\(d.ambiguousDigits.joined()) rows:\(rowStatus(cg, expected: value))"
+    }
+
+    // Diagnostic replay only. This never informs a decision or changes run()'s outcome.
+    private static func rowStatus(_ image: CGImage, expected: String) -> String {
+        do {
+            let screen = try CalculatorLabels.inspectRows(image)
+            guard screen.display == expected else { return "wrongReadout" }
+            _ = try CalculatorLabels.validate(image, screen: screen)
+            return "recognized"
+        } catch let reason as CalculatorAgent.Rejection {
+            return String(describing: reason)
+        } catch { return "inspection" }
     }
 
     private static func observation(_ value: String, index: Int, runID: UUID, reference: Bool) throws -> PhoneObservation {
