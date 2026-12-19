@@ -90,12 +90,17 @@ enum CalculatorLabels {
                       abs(key.x - hit.x) < 0.02, abs(key.y - hit.y) < 0.015
                 else { throw CalculatorAgent.Rejection.labels }
             }
+            try CalculatorColumns.validate(image, grid: grid, screen: detected)
             return (detected, grid)
         }
         let screen = try completeRows(labels, aspect: aspect)
         // A different segmentation must not hide a foreign label or a
         // contradictory key from the whole-screen inspection.
         try check(full, screen: screen, aspect: aspect)
+        if recover {
+            let grid = try check(labels, screen: screen, aspect: aspect)
+            try CalculatorColumns.validate(image, grid: grid, screen: screen)
+        }
         return (screen, nil)
     }
 

@@ -390,6 +390,7 @@ enum CalculatorAgentTests {
     static func main() async throws {
         CalculatorGoalTests.run()
         DigitGlyphsTests.run()
+        try CalculatorColumnsTests.run()
         if CommandLine.arguments.dropFirst().elementsEqual(["--sweep"]) {
             try await sweep()
             return
