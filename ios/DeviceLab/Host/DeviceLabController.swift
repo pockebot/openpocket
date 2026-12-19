@@ -53,7 +53,7 @@ final class DeviceLabController {
         let id = generation
         timeout = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
-            guard let self, self.generation == id else { return }
+            guard let self, self.generation == id, !Task.isCancelled else { return }
             self.end(.failed, message)
         }
     }
@@ -176,8 +176,11 @@ final class DeviceLabController {
         events = Task { [weak self] in
             do {
                 for try await update in opened.events {
-                    guard let self, generation == id, !Task.isCancelled,
-                          update.generation.rawValue == opened.id.rawValue else { return }
+                    guard let self, generation == id, !Task.isCancelled else { return }
+                    guard update.generation.rawValue == opened.id.rawValue else {
+                        end(.failed, "画面和输入状态不属于同一会话。")
+                        return
+                    }
                     switch update.event {
                     case .hidReadinessChanged(let ready):
                         inputReady = ready == .ready
@@ -251,6 +254,11 @@ final class DeviceLabController {
 
     func sceneChanged(_ phase: ScenePhase) {
         switch phase {
+        case .inactive:
+            if background && view?.phase == .running {
+                background = false
+                end(.stopped, "切回应用时已停止验证。")
+            }
         case .active:
             background = false
             clearNotice(keepCode: true)
@@ -285,6 +293,7 @@ final class DeviceLabController {
         let id = generation
         lease = UIApplication.shared.beginBackgroundTask(withName: "OpenPocket Calculator QA") { [weak self] in
             guard let self, self.generation == id else { return }
+            self.releaseLease()
             self.end(.failed, "系统结束了本次后台时间。")
         }
         if lease == .invalid { end(.failed, "系统未授予后台时间。") }
@@ -326,7 +335,6 @@ final class DeviceLabController {
 
     private func end(_ final: DeviceLabModel.Phase, _ message: String) {
         generation = UUID()
-        let id = generation
         let opened = session
         set(.stopping, "正在断开本机连接…")
         timeout?.cancel()
@@ -343,11 +351,13 @@ final class DeviceLabController {
         canNotify = false
         clearNotice()
         tunnel.disconnect()
+        // Publish before iOS can suspend us, even if teardown is delayed.
+        set(final, message)
+        operation = nil
+        events = nil
+        frames = nil
+        timeout = nil
+        Task { await opened?.disconnect() }
         releaseLease()
-        Task { [weak self] in
-            await opened?.disconnect()
-            guard let self, self.generation == id else { return }
-            self.set(final, message)
-        }
     }
 }
