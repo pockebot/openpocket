@@ -14,6 +14,7 @@ run() {
 run arithmetic "$src"/Core/Arithmetic.swift PlannerTests/ArithmeticTests.swift
 run planner "$src"/Core/*.swift PlannerTests/PlannerTests.swift
 run integration "$src"/{Core,Integrations}/*.swift IntegrationTests/DeviceIntegrationTests.swift
+run transport "$src"/{Core,Integrations}/*.swift PlannerTests/TransportTests.swift
 run screen "$src"/Screen/ScreenReader.swift PlannerTests/ScreenTests.swift
 run skills "$src"/Skills/MobileSkill.swift PlannerTests/SkillTests.swift
 run browser "$src"/Browser/BrowserPlan.swift BrowserTests/BrowserPlanTests.swift
