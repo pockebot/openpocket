@@ -22,6 +22,12 @@ Android 两份验收对象不能混用。第 5 版 `output/mobile/OpenPocket-And
 
 2026-12-19 13:23（上海），安装交付目录中的 `ios/Payload/OpenPocket.app`，在已配对测试机上按准确包名 `ai.openpocket.mobile` 查询，返回 0.2.3 (2)。使用 `node ios/check-installed.mjs --device '<CoreDevice UUID>'` 启动专用入口，用本次随机编号从 OpenPocket 自身缓存中取回九项合成用例结果，随后正常启动应用。原始回执保存在本机 `output/mobile/ios/Acceptance/iphone-27.4-self-test.json`。不读取个人记录，不使用 VPN、其他 App、真实模型或云端账户。这个结果不覆盖单独的 DeviceLab 实验目标。
 
+### iOS 27.4 复验：单包控制未通过
+
+16:49（上海）电脑端设备支持更新后，已确认开发者磁盘服务、同标识签名安装和启动正常。现在安装的是 [0.2.4 (6) 诊断构建](../ios/DeviceLab/OnPhone/README.md)，不是控制版。系统模型报告 `deviceNotEligible`，没有推理。随机目标 30 的两组图源在第一帧都没有识别出完整键盘，参考图八种变体仍缺数字；策略拒绝发送动作。运行 `node ios/DeviceLab/OnPhone/verify.mjs output/mobile/ios-probe/Acceptance --require-ready` 返回非零。未观察或操作系统计算器。
+
+单包 0.3.0 (3) 追加了中英文两位数输入和复核目标（`be7a47f`、`6e906ae`），离线编译产物在 `output/mobile/ios-control-unsigned-latest/`。Xcode 为两个目标请求开发描述文件都返回 `PLA Update available`；现有通配描述文件不含 Network Extensions。处理团队协议本身不能证明网络扩展用途获准、真机识别成功或能够自主操作系统。
+
 ## 快速追踪
 
 - Android：`a88fc26` 目标绑定和审批；`94200e4` 字段核对；`e0d9c23` 模型逐轮确认；`f2f645a` 硬截止和翻页；`34ccf2b` 算式；`dde263e` 重建提示；`678fa7b` 旧版模拟器回归；`2544a55` 跨应用优先；`76e67c4` 离线客户端；`111db69` 新版回归；`5091d23` 可选离线 API 检查；`afe01f5` 排除结果预览；`b101fc9` 系统计算器入口；`ebe29f3` 模型接口；`4e8fecf` Google 计算器显示区只读与历史剪枝；`c98e757` 真机回执复核。
