@@ -6,8 +6,8 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Automatic
-    CURRENT_PROJECT_VERSION: "1"
-    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "3"
+    MARKETING_VERSION: "0.3.0"
     TARGETED_DEVICE_FAMILY: "1"
     SUPPORTS_MACCATALYST: NO
     SUPPORTED_PLATFORMS: iphoneos
@@ -56,7 +56,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ai.openpocket.mobile.tunnel
         TARGETED_DEVICE_FAMILY: "1"
-        INFOPLIST_FILE: ${CELL_USE_ROOT}/Templates/EmbeddedTunnel/Info.plist
+        INFOPLIST_FILE: Tunnel.plist
         CODE_SIGN_ENTITLEMENTS: ${CELL_USE_ROOT}/Templates/EmbeddedTunnel/Tunnel.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES

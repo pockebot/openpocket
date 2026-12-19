@@ -75,6 +75,7 @@ targets:
     dependencies:
       - {target: DeviceHubLive, embed: false}
       - {target: DeviceHubPrivateMedia, embed: false}
+      - sdk: libc++.tbd
       - framework: ${CELL_USE_ROOT}/.build/devicehub/Rust/Artifacts/DeviceHubFFI.xcframework
         embed: false
       - {package: CellUseNative, product: PhoneProbeCore}
