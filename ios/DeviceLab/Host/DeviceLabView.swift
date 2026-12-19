@@ -14,14 +14,29 @@ struct DeviceLabView: View {
                         Label("仅限系统计算器", systemImage: "number.square.fill")
                             .font(.headline)
                             .foregroundStyle(.tint)
-                        Text("0 → 7 → 77")
+                        Text(verbatim: model.plan.progression)
                             .font(.largeTitle.monospacedDigit().bold())
-                            .accessibilityLabel("目标读数：零、七、七十七")
-                        Text("识别数字键，尝试点两次 7。每次点按后核对读数，不支持其他应用或任务。")
+                            .accessibilityLabel("目标读数：零、\(model.tens)、\(model.plan.digits)")
+                            .accessibilityIdentifier("lab.progression")
+                        Text("先点 \(model.tens)，再点 \(model.ones)。每次点按后核对读数，不支持其他应用或任务。")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 4)
+                    if model.canSelectPlan {
+                        Picker("十位 · 第一次点按", selection: Binding(
+                            get: { model.tens }, set: { model.select(tens: $0, ones: model.ones) }
+                        )) {
+                            ForEach(1...9, id: \.self) { Text(String($0)).tag(String($0)) }
+                        }
+                        .accessibilityIdentifier("lab.tens")
+                        Picker("个位 · 第二次点按", selection: Binding(
+                            get: { model.ones }, set: { model.select(tens: model.tens, ones: $0) }
+                        )) {
+                            ForEach(0...9, id: \.self) { Text(String($0)).tag(String($0)) }
+                        }
+                        .accessibilityIdentifier("lab.ones")
+                    }
                     HStack(spacing: 12) {
                         if model.phase.isWaiting { ProgressView() }
                         Text(model.phase.title)
@@ -62,7 +77,7 @@ struct DeviceLabView: View {
                     }
                 }
             }
-            .alert("仅授权本次计算器验证？", isPresented: $confirming) {
+            .alert("仅授权本次输入 \(model.plan.digits)？", isPresented: $confirming) {
                 Button("取消", role: .cancel) { resetConsent() }
                 Button("授权并开始") {
                     guard consent, scenePhase == .active, model.phase == .ready else {
@@ -72,7 +87,7 @@ struct DeviceLabView: View {
                     model.controller.arm()
                 }
             } message: {
-                Text("现在只切到已清零、无敏感内容的系统计算器。OpenPocket 将在后台短暂读取画面并尝试点两次 7，无法核验应用身份。画面不上传、不存图。切回即停。")
+                Text("只切到已清零、无敏感内容的系统计算器。OpenPocket 将在后台短暂读取画面，先点 \(model.tens)，再点 \(model.ones)，最多两次。无法核验应用身份。画面不上传、不存图。切回即停。")
             }
         }
         .overlay {
@@ -82,6 +97,7 @@ struct DeviceLabView: View {
             }
         }
         .onChange(of: model.phase) { _, _ in resetConsent() }
+        .onChange(of: model.plan.digits) { _, _ in resetConsent() }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { resetConsent() }
             model.controller.sceneChanged(phase)
@@ -106,7 +122,7 @@ struct DeviceLabView: View {
             .accessibilityIdentifier("lab.tunnel")
             Label("首次使用需在本机设置中配对。已配对可跳过。", systemImage: "2.circle")
             Label("将计算器清零并保持竖屏，再回来授权画面连接。", systemImage: "3.circle")
-            Label("单独确认本次点按，立即切到计算器，等待显示 77。", systemImage: "4.circle")
+            Label("单独确认本次点按，立即切到计算器，等待显示 \(model.plan.digits)。", systemImage: "4.circle")
         case .connecting:
             Text("等待系统授权和本机隧道连接。请留在此页。")
         case .unpaired:
@@ -132,9 +148,9 @@ struct DeviceLabView: View {
         case .ready:
             Text("当前正在接收本应用画面。只在系统计算器已清零、无敏感内容且可直接切换时开始。")
             Text("授权后立即切到系统计算器。进入后台 4 秒后开始识别，请保持竖屏，不要手动点按。")
-            Toggle("我确认已准备好，只授权本次在后台识别计算器画面并点击两次 7。", isOn: $consent)
+            Toggle("我已准备好，只授权本次在后台识别计算器画面，先点 \(model.tens)，再点 \(model.ones)。", isOn: $consent)
                 .accessibilityIdentifier("lab.consent")
-            Button("开始验证 0 → 7 → 77") { confirming = true }
+            Button("开始验证 \(model.plan.progression)") { confirming = true }
                 .disabled(!consent || scenePhase != .active)
                 .accessibilityIdentifier("lab.arm")
         case .armed, .running:
@@ -190,7 +206,7 @@ private extension DeviceLabModel.Phase {
         case .running: return "正在验证"
         case .stopping: return "正在停止"
         case .stopped: return "已停止"
-        case .verified: return "验证通过 · 0 → 7 → 77"
+        case .verified: return "验证通过"
         case .failed: return "验证未完成"
         }
     }
