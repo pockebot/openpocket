@@ -71,6 +71,7 @@ public enum PocketPlanner {
 
     private static func localAction(_ s: String) throws -> PocketAction? {
         if DeviceIntegration.supports(s) { return .device(s) }
+        if DeviceIntegration.isReserved(s) { throw PlanError.invalid }
         if let text = try argument(s, ["记个笔记", "添加笔记", "新建笔记", "记笔记", "笔记", "记下", "note "]) {
             return .addNote(text)
         }

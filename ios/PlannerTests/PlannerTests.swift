@@ -3,6 +3,7 @@ import Foundation
 // Stand-in for the iPhone-only action registry. The integration target has separate tests.
 enum DeviceIntegration {
     static func supports(_ text: String) -> Bool { text == "计时 30秒" }
+    static func isReserved(_ text: String) -> Bool { text.hasPrefix("计时") }
     static func perform(_ text: String) async throws -> String { text }
 }
 
@@ -20,7 +21,7 @@ enum PlannerTests {
         precondition(device == [.device("计时 30秒")])
         let map = try await PocketPlanner.plan("打开地图")
         precondition(map == [.open(URL(string:"https://maps.apple.com/")!)])
-        let invalid = ["", "；", "计算 1/0", "打开 file:///tmp", "打开 https://user@somewhere.org",
+        let invalid = ["", "；", "计时 非法", "计算 1/0", "打开 file:///tmp", "打开 https://user@somewhere.org",
                        "打开 shortcuts://run-shortcut?name=x", "记笔记 a；未知命令", "搜索 ", "添加待办",
                        String(repeating: "note demo;", count: 9), String(repeating: "a", count: 2001)]
         for text in invalid {
@@ -29,6 +30,10 @@ enum PlannerTests {
                 preconditionFailure("Accepted invalid instruction")
             } catch {}
         }
+        do {
+            _ = try await PocketPlanner.plan("计时 非法", model: .init(endpoint: URL(string:"http://invalid.local")!, model:"", apiKey:""))
+            preconditionFailure("Forwarded malformed private input")
+        } catch PlanError.invalid {}
         for endpoint in ["https://example.org/v1","https://example.org/v1/chat/completions"] {
             let request = try ModelPlanner.request("整理", using: .init(endpoint: URL(string: endpoint)!, model:"test",apiKey:"demo"))
             precondition(request.url?.absoluteString == "https://example.org/v1/chat/completions")
