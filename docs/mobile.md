@@ -1,6 +1,6 @@
 # OpenPocket Mobile · 双端独立测试版
 
-标准版入口：[iPhone](../ios/README.md) · [Android](../android/standalone/README.md) · [iOS 27 实验验证（单独构建）](../ios/DeviceLab/README.md)。
+标准版入口：[iPhone](../ios/README.md) · [Android](../android/standalone/README.md) · [验收记录和未测项目](mobile-acceptance.md) · [iOS 27 实验验证（单独构建）](../ios/DeviceLab/README.md)。
 
 两端都是直接在手机上运行的原生程序，不用另开 Node 网关、ADB 服务、镜像、桌面代理或网页控制台。安装和开发自动化测试可能需要电脑。桌面版的 Telegram、WhatsApp、定时任务守护进程、Shell、脚本执行和任意技能代码没有移植进手机。这是有明确动作边界的移动客户端，不是全量桌面 runtime。
 
@@ -41,3 +41,7 @@
 ```
 
 在两端打开「技能」→ JSON 导入，先看预览再保存。选择技能只会填入编辑器。名称 1–40、指令 1–240 个 UTF-16 单元，只支持单行；本机最多保存 30 条。不要在命令行历史、技能或截图中放密钥。语法与目标可用性以当前平台为准，找不到控件时拒绝执行，不能推断两平台动作等价。
+
+**兼容写法**：每条指令最多 8 步，使用分号分隔，笔记和待办正文每步最多 200 个 UTF-16 单元，算式去掉空格、换成符号后最多 15 个字符。使用 `记笔记`、`添加待办`、`搜索`、`计算`；不要将跨应用步骤混入本地计划。两端对循环小数的精度不同，不用于财务计算。
+
+在已构建桌面 CLI 的开发 Mac 上，运行 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer node scripts/test-mobile-plans.mjs`。它将同一 CLI 模板交给 Swift 的实际导入器与规划器，以及 JVM 上的 Android 字段校验器与规划器，逐项比较动作、正文和算术结果。Android JSON 外层由 Node 解码；此检查不涉及 Android 系统 JSON 解析、UI、数据写入或应用间控制。
