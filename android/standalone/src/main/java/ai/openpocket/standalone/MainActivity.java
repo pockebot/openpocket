@@ -212,6 +212,7 @@ public final class MainActivity extends Activity {
         try {
             constraint=GoalPlan.parse(text);
             resolveGoal(constraint);
+            if (!selectedModel.isEmpty()) GoalModelBinding.requireSupported(constraint);
         } catch (IllegalArgumentException e) { report("未执行",e.getMessage()); return; }
         if (selectedModel.isEmpty()) { executeGoal(constraint,"本机规则"); return; }
         String model=selectedModel, endpoint=gateway, key=gatewayKey;
@@ -226,7 +227,7 @@ public final class MainActivity extends Activity {
                 ModelConfig cfg=new ModelConfig(plan?"https://api.openai.com/v1":endpoint,model,
                         plan?ChatSession.access(this):key,text);
                 String response=client.request(cfg,plan);
-                GoalPlan generated=validatedPlan(constraint,response);
+                GoalPlan generated=GoalModelBinding.bind(constraint,response);
                 runOnUiThread(() -> {
                     if (requestId!=id || pendingPlan!=client) return;
                     busy(null);
@@ -245,18 +246,6 @@ public final class MainActivity extends Activity {
         },"OpenPocket-plan").start();
     }
 
-    private GoalPlan validatedPlan(GoalPlan expected,String raw) throws Exception {
-        org.json.JSONObject json=new org.json.JSONObject(raw);
-        String app=json.getString("app");
-        GoalPlan result;
-        if (expected.math && "calculator".equals(app)) result=GoalPlan.parse(json.getString("expression"));
-        else if (!expected.math && "lab".equals(app)) result=GoalPlan.parse("输入「"+json.getString("text")+"」；点击 Mark；检查 Marked");
-        else throw new IllegalArgumentException();
-        if (result.math!=expected.math || result.plan.steps.size()!=expected.plan.steps.size()) throw new IllegalArgumentException();
-        for (int i=0;i<result.plan.steps.size();i++)
-            if (!expected.allows(result.plan.steps.get(i),i)) throw new IllegalArgumentException();
-        return result;
-    }
 
     private Targets.Target resolveGoal(GoalPlan task) {
         Targets.Target app;
