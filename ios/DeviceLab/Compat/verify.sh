@@ -14,8 +14,8 @@ value() { plutil -extract "$2" raw "$1/Info.plist"; }
 check() {
     local bundle=$1 identifier=$2 executable=$3
     [[ "$(value "$bundle" CFBundleIdentifier)" == "$identifier" ]]
-    [[ "$(value "$bundle" CFBundleShortVersionString)" == 0.3.0 ]]
-    [[ "$(value "$bundle" CFBundleVersion)" == 3 ]]
+    [[ "$(value "$bundle" CFBundleShortVersionString)" == 0.3.1 ]]
+    [[ "$(value "$bundle" CFBundleVersion)" == 4 ]]
     [[ "$(value "$bundle" CFBundleExecutable)" == "$executable" ]]
     [[ "$(value "$bundle" DTPlatformName)" == iphoneos ]]
     [[ "$(xcrun lipo -archs "$bundle/$executable")" == arm64 ]]
@@ -48,7 +48,7 @@ check "$tunnel" ai.openpocket.mobile.tunnel PocketTunnel
 for file in LICENSE NOTICE THIRD_PARTY_NOTICES.md DeviceHub-MIT.txt Licenses/idevice-MIT.txt; do
     [[ -s "$app/$file" ]]
 done
-for symbol in CellUseRuntime DeviceLabController CalculatorAgent DeviceHubLive DHAVConferenceReceiver CellUseTunnelController; do
+for symbol in CellUseRuntime DeviceLabController CalculatorAgent VisualAgent VisualFrame RealtimeVision gpt-realtime-2.1 DeviceHubLive DHAVConferenceReceiver CellUseTunnelController; do
     LC_ALL=C grep -aFq "$symbol" "$app/OpenPocket"
 done
 LC_ALL=C grep -aFq PacketTunnelProvider "$tunnel/PocketTunnel"
