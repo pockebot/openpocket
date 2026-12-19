@@ -246,7 +246,7 @@ struct DeviceLabView: View {
             .accessibilityIdentifier("lab.tunnel")
             Label("首次使用需在本机设置中配对。已配对可跳过。", systemImage: "2.circle")
             Label("将计算器清零并保持竖屏，再回来授权画面连接。", systemImage: "3.circle")
-            Label("单独确认本次点按，立即切到计算器，等待显示 \(model.plan.digits)。", systemImage: "4.circle")
+            Label(model.visualMode ? "授权一次，立即切到计算器，等待模型核对最后的读数。" : "单独确认本次点按，立即切到计算器，等待显示 \(model.plan.digits)。", systemImage: "4.circle")
         case .connecting:
             Text("等待系统授权和本机隧道连接。请留在此页。")
         case .unpaired:
@@ -264,7 +264,7 @@ struct DeviceLabView: View {
             }
         case .paired:
             Text("现在打开系统计算器，保持竖屏并清零至 0。确认无敏感内容，直接切回这里，再点下方按钮。")
-            Text("连接后将立即在本机采集当前 OpenPocket 画面以确认连接，暂不识别按键。请先移除敏感内容。未开始验证时，切到后台即停止。")
+            Text("连接后会在本机采集 OpenPocket 画面，授权运行前不会发送给模型。请先移除敏感内容。未开始验证时，切到后台即停止。")
             Button("允许读取本应用画面并连接") { model.controller.connect() }
                 .accessibilityIdentifier("lab.connect")
         case .starting:
