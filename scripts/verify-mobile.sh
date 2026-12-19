@@ -99,17 +99,28 @@ assert.equal(data.liveInferenceTested, false);
 assert.equal(data.automaticLabDeviceTested, false);
 console.log("PASS: recorded Pixel one-start Calculator run: 36 + 28 = 64, 6 steps, 0 mid-run approvals");
 JS
+else
+    echo "Unknown top-level Android acceptance build." >&2
+    exit 1
 fi
 files=(OpenPocket-Android.apk ios/OpenPocket-iOS.ipa)
-if [[ -d "$dir/ios-probe" ]] || grep -qF 'ios-probe/OpenPocket-iOS-Probe.ipa' "$dir/ACCEPTANCE.md"; then
-    probe="$dir/ios-probe"
-    bundle="$probe/Payload/OpenPocket.app"
+verify_probe() {
+    local build=$1 relative=$2 probe="$dir/$2"
+    local bundle="$probe/Payload/OpenPocket.app" archive="$probe/OpenPocket-iOS-Probe.ipa"
+    local entries entry rights n
     codesign --verify --deep --strict "$bundle"
     [[ $(plutil -extract CFBundleIdentifier raw "$bundle/Info.plist") == ai.openpocket.mobile ]]
-    [[ $(plutil -extract CFBundleVersion raw "$bundle/Info.plist") == 6 ]]
+    [[ $(plutil -extract CFBundleVersion raw "$bundle/Info.plist") == "$build" ]]
     [[ $(plutil -extract CFBundleShortVersionString raw "$bundle/Info.plist") == 0.2.4 ]]
     [[ -s "$bundle/embedded.mobileprovision" && ! -e "$bundle/PlugIns" ]]
-    archive="$probe/OpenPocket-iOS-Probe.ipa"
+    rights=$(codesign -d --entitlements - --xml "$bundle" 2>/dev/null | plutil -convert xml1 -o - -)
+    if grep -Eq 'networkextension|packet-tunnel-provider|com\.apple\.developer\.networking\.vpn' <<<"$rights"; then
+        echo "Unexpected network extension or VPN entitlement in diagnostic package." >&2
+        exit 1
+    fi
+    for n in 0 2 3 4 5 {24..55}; do
+        [[ -s "$bundle/Reference/read-$n.png" ]]
+    done
     unzip -tq "$archive"
     entries=$(zipinfo -1 "$archive" | grep -v '/$')
     [[ $(wc -l <<<"$entries") -eq $(find "$bundle" -type f | wc -l) ]]
@@ -118,17 +129,66 @@ if [[ -d "$dir/ios-probe" ]] || grep -qF 'ios-probe/OpenPocket-iOS-Probe.ipa' "$
         [[ "$entry" == Payload/OpenPocket.app/* && "$entry" != *'..'* ]]
         unzip -p "$archive" "$entry" | cmp - "$probe/$entry"
     done <<<"$entries"
-    node ios/DeviceLab/OnPhone/verify.mjs "$probe/Acceptance"
-    files+=(ios-probe/OpenPocket-iOS-Probe.ipa)
+    files+=("$relative/OpenPocket-iOS-Probe.ipa")
+
+    # Build 6 has a mandatory historical receipt. A new package may predate
+    # device testing. Once any JSON is present, require the complete pair.
+    local receipts="$probe/Acceptance"
+    [[ ! -L "$receipts" && ( ! -e "$receipts" || -d "$receipts" ) ]]
+    if [[ $build == 6 ]] || compgen -G "$receipts/*.json" >/dev/null ||
+       grep -qF "$relative/Acceptance/" "$dir/ACCEPTANCE.md"; then
+        node ios/DeviceLab/OnPhone/verify.mjs "$receipts" --build "$build"
+    else
+        echo "Probe build $build: signed package only; NO device result; real input NOT tested"
+    fi
+}
+if [[ -d "$dir/ios-probe" ]] || grep -qF 'ios-probe/OpenPocket-iOS-Probe.ipa' "$dir/ACCEPTANCE.md"; then
+    verify_probe 6 ios-probe
 fi
-if [[ -d "$dir/android/Build6" ]] || grep -qF 'android/Build6/OpenPocket-Android.apk' "$dir/ACCEPTANCE.md"; then
-    candidate="$dir/android/Build6/OpenPocket-Android.apk"
-    "$tools/apksigner" verify --min-sdk-version 30 "$candidate"
+for build in 7 8; do
+    relative="ios-probe/Build$build"
+    if [[ -e "$dir/$relative" ]] || grep -qF "$relative/" "$dir/ACCEPTANCE.md"; then
+        verify_probe "$build" "$relative"
+    fi
+done
+
+# Compare signer certificate digests, never the release key or printed identity.
+signer() {
+    "$tools/apksigner" verify --min-sdk-version 30 --print-certs "$1" |
+        sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]{64})$/\1/p'
+}
+tested_signer=""
+if grep -q "^package: .*versionCode='5'" <<<"$badging"; then
+    tested_signer=$(signer "$apk")
+    [[ "$tested_signer" =~ ^[0-9a-fA-F]{64}$ ]]
+fi
+for build in 6 7; do
+    relative="android/Build$build/OpenPocket-Android.apk"
+    if [[ ! -e "$dir/android/Build$build" ]] && ! grep -qF "$relative" "$dir/ACCEPTANCE.md"; then
+        continue
+    fi
+    candidate="$dir/$relative"
+    case $build in
+        6) version=0.3.1 ;;
+        7) version=0.3.2 ;;
+    esac
+    candidate_signer=$(signer "$candidate")
+    [[ "$candidate_signer" =~ ^[0-9a-fA-F]{64}$ ]]
+    if [[ $build == 7 || -n "$tested_signer" ]]; then
+        [[ "$candidate_signer" == "$tested_signer" ]] || {
+            echo "Android build $build does not match the build 5 signer." >&2
+            exit 1
+        }
+    fi
     "$tools/zipalign" -c 4 "$candidate"
     candidate_info=$("$tools/aapt2" dump badging "$candidate")
-    grep -F "package: name='ai.openpocket.standalone' versionCode='6' versionName='0.3.1'" <<<"$candidate_info"
-    files+=(android/Build6/OpenPocket-Android.apk)
-fi
+    grep -F "package: name='ai.openpocket.standalone' versionCode='$build' versionName='$version'" <<<"$candidate_info"
+    grep -qF "minSdkVersion:'30'" <<<"$candidate_info"
+    grep -qF "targetSdkVersion:'36'" <<<"$candidate_info"
+    [[ "$(grep '^uses-permission:' <<<"$candidate_info")" == "uses-permission: name='android.permission.INTERNET'" ]]
+    grep -qF "provides-component:'accessibility'" <<<"$candidate_info"
+    files+=("$relative")
+done
 for file in "${files[@]}"; do
     read -r hash _ < <(shasum -a 256 "$dir/$file")
     grep -Fx "$hash  $file" "$dir/ACCEPTANCE.md" || {
