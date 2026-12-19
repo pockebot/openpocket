@@ -46,8 +46,12 @@ enum CalculatorLabels {
     // fused observations from different times. Require all ten actual keys.
     static func inspectRows(_ image: CGImage) throws -> CalculatorScreen {
         let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-        var labels = try fullLabels(image).filter { $0.y < 0.42 || $0.x >= 0.78 }
-        for (top, bottom) in [(0.49, 0.61), (0.61, 0.72), (0.72, 0.825), (0.825, 0.96)] {
+        let full = try fullLabels(image)
+        // Replace just the three rows of 1–9. AC and % are above them;
+        // a crop containing only the bottom 0 can lose its single glyph.
+        // Require that 0 to be present in the full pass, never infer it.
+        var labels = full.filter { $0.y < 0.49 || $0.y >= 0.825 || $0.x >= 0.78 }
+        for (top, bottom) in [(0.49, 0.61), (0.61, 0.72), (0.72, 0.825)] {
             let band = CGRect(x: 0, y: top * bounds.height, width: 0.78 * bounds.width,
                               height: (bottom - top) * bounds.height).integral
             guard let crop = image.cropping(to: band) else { throw CalculatorAgent.Rejection.image }
@@ -68,7 +72,12 @@ enum CalculatorLabels {
                 labels += parts
             }
         }
-        return try completeRows(labels, aspect: bounds.width / bounds.height)
+        let aspect = bounds.width / bounds.height
+        let screen = try completeRows(labels, aspect: aspect)
+        // A different segmentation must not hide a foreign label or a
+        // contradictory key from the whole-screen inspection.
+        try check(full, screen: screen, aspect: aspect)
+        return screen
     }
 
     static func completeRows(_ labels: [ScreenText], aspect: Double) throws -> CalculatorScreen {

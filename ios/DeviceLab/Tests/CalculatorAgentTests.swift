@@ -105,16 +105,55 @@ enum CalculatorAgentTests {
         }
     }
 
-    static func rowSafety() throws {
-        // Run the new segmentation directly, even on hosts whose default
-        // column OCR succeeds. An incomplete keypad must never be recovered.
-        for digit in ["7", "3", "0"] {
-            let bytes = CalculatorFixture(display: "0", missingKey: digit).png()
+    static func rowSafety() async throws {
+        func image(_ bytes: Data) -> CGImage {
             let source = CGImageSourceCreateWithData(bytes as CFData, nil)!
-            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)!
+            return CGImageSourceCreateImageAtIndex(source, 0, nil)!
+        }
+        // Exercise the row recognizer on actual glyphs, not prebuilt labels.
+        // The smaller 7 yields pure column omissions on macOS 26.6.1. If an
+        // OS update changes that outcome, do not claim an automatic recovery.
+        let plan = CalculatorPlan.demo
+        let run = UUID(), agent = CalculatorAgent(plan: plan)
+        let frames = plan.readings.map { CalculatorFixture(display: $0, sevenSize: 80).png() }
+        var recovered = 0
+        for (index, bytes) in frames.enumerated() {
+            let cg = image(bytes)
+            let original = try CalculatorOCR.read(cg)
+            let rows = try CalculatorLabels.inspectRows(cg)
+            precondition(rows.display == plan.readings[index])
+            let decision = try await agent.nextAction(for: observation(bytes, index: index, run: run))
+            switch (index, decision.action) {
+            case (0...1, .tap(let x, let y)):
+                precondition(abs(x - 0.148) < 0.02 && abs(y - 0.557) < 0.02)
+            case (2, .finish): break
+            default: preconditionFailure("Incorrect decision for synthetic row fixture")
+            }
+            if original.screen == nil {
+                precondition(original.diagnostics.reason == "incompleteOrAmbiguousGrid")
+                precondition(!original.diagnostics.missingDigits.isEmpty && original.diagnostics.ambiguousDigits.isEmpty)
+                recovered += 1
+            }
+        }
+        print("Synthetic rows: 3/3 complete; actual column omissions recovered: \(recovered)/3")
+        try await reject(observation(frames[1]), expected: .display)
+        for wrong in 1...2 {
+            let agent = CalculatorAgent()
+            let id = UUID()
+            for i in 0..<wrong {
+                _ = try await agent.nextAction(for: observation(frames[i], index: i, run: id))
+            }
+            try await reject(observation(frames[wrong - 1], index: wrong, run: id), agent: agent, expected: .display)
+            try await reject(observation(frames[wrong], index: wrong, run: id), agent: agent, expected: .ended)
+        }
+        let invalid = (0...9).map { CalculatorFixture(display: "0", missingKey: String($0)) } + [
+            CalculatorFixture(display: "0", operators: false),
+            CalculatorFixture(display: "0", extraLabel: "Notes")
+        ]
+        for fixture in invalid {
             do {
-                _ = try CalculatorLabels.inspectRows(image)
-                preconditionFailure("Recovered an absent digit")
+                _ = try CalculatorLabels.inspectRows(image(fixture.png()))
+                preconditionFailure("Recovered an incomplete or foreign keyboard")
             } catch is CalculatorAgent.Rejection {}
         }
     }
@@ -329,7 +368,7 @@ enum CalculatorAgentTests {
         try await successfulRun()
         try await invalidFrames()
         try await invalidScreens()
-        try rowSafety()
+        try await rowSafety()
         try labelPolicy()
         try await invalidTransitions()
         try await cancellationAndReplay()

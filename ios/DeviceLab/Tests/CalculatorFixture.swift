@@ -13,6 +13,7 @@ struct CalculatorFixture {
     var missingKey: String?
     var offset: Double = 0
     var operators = true
+    var sevenSize: CGFloat = 94
 
     func png() -> Data {
         let width = Self.width, height = Self.height
@@ -41,7 +42,8 @@ struct CalculatorFixture {
         }
         if let extraLabel { label(extraLabel, 0.41, 0.18, size: 66) }
         for (i, key) in ["7", "8", "9", "4", "5", "6", "1", "2", "3"].enumerated() where key != missingKey {
-            label(key, 0.148 + Double(i % 3) * 0.235, 0.557 + Double(i / 3) * 0.108)
+            label(key, 0.148 + Double(i % 3) * 0.235, 0.557 + Double(i / 3) * 0.108,
+                  size: key == "7" ? sevenSize : 94)
         }
         if missingKey != "0" { label("0", 0.383, 0.881, size: 98, face: "Menlo-Regular") }
         if operators {
