@@ -1,0 +1,161 @@
+import CellUse
+import Foundation
+import PhoneProbeCore
+
+@main
+enum CalculatorAgentTests {
+    private static let zero = CalculatorFixture(display: "0").png()
+    private static let seven = CalculatorFixture(display: "7").png()
+    private static let final = CalculatorFixture(display: "77").png()
+
+    static func observation(_ png: Data, index: Int = 0, run: UUID = UUID(), id: UUID = UUID(),
+                            width: Int = CalculatorFixture.width, height: Int = CalculatorFixture.height,
+                            portrait: Bool = true, age: Double = 0, taps: Int? = nil, inputs: Int? = nil) -> PhoneObservation {
+        let frame = PhoneFrame(id: id, runID: run, width: width, height: height,
+                               capturedAt: ProcessInfo.processInfo.systemUptime - age, portrait: portrait)
+        return PhoneObservation(frame: frame, screenshotPNG: png, decisionIndex: index,
+                                acceptedTapCount: taps ?? index, acceptedInputCount: inputs ?? index)
+    }
+
+    static func reject(_ observation: PhoneObservation, agent: CalculatorAgent = CalculatorAgent(),
+                       expected: CalculatorAgent.Rejection? = nil, line: UInt = #line) async throws {
+        do {
+            _ = try await agent.nextAction(for: observation)
+            preconditionFailure("Unexpected action at test line \(line)")
+        } catch let result as CalculatorAgent.Rejection {
+            if let expected { precondition(result == expected, "Wrong refusal at test line \(line)") }
+        }
+    }
+
+    static func successfulRun() async throws {
+        let agent = CalculatorAgent()
+        let run = UUID()
+        for (index, png) in [zero, seven, final].enumerated() {
+            let obs = observation(png, index: index, run: run)
+            let decision = try await agent.nextAction(for: obs)
+            precondition(decision.version == 1 && decision.runID == run && decision.observationID == obs.frame.id)
+            switch (index, decision.action) {
+            case (0...1, let .tap(x, y)):
+                precondition(abs(x - 0.148) < 0.02 && abs(y - 0.557) < 0.02)
+            case (2, .finish): break
+            default: preconditionFailure("Expected exactly two taps followed by finish")
+            }
+        }
+        try await reject(observation(zero, index: 3, run: run), agent: agent, expected: .ended)
+        try await reject(observation(zero), agent: agent, expected: .ended)
+    }
+
+    static func invalidFrames() async throws {
+        for age in [3.0, -3.0, Double.nan, Double.infinity] {
+            try await reject(observation(zero, age: age), expected: .stale)
+        }
+        try await reject(observation(zero, portrait: false), expected: .geometry)
+        try await reject(observation(zero, width: 2340, height: 1080), expected: .geometry)
+        try await reject(observation(zero, width: 1081), expected: .image)
+        try await reject(observation(Data([1, 2, 3])), expected: .image)
+        try await reject(observation(zero, index: 1), expected: .sequence)
+        try await reject(observation(zero, taps: 1), expected: .sequence)
+        try await reject(observation(zero, inputs: 1), expected: .sequence)
+        let id = UUID()
+        try await reject(observation(zero, run: id, id: id), expected: .sequence)
+    }
+
+    static func invalidScreens() async throws {
+        try await reject(observation(seven), expected: .display)
+        for fixture in [
+            CalculatorFixture(display: "0", missingKey: "7"),
+            CalculatorFixture(display: "0", missingKey: "0"),
+            CalculatorFixture(display: "0", operators: false),
+            CalculatorFixture(display: "0", extraLabel: "Notes")
+        ] {
+            try await reject(observation(fixture.png()))
+        }
+    }
+
+    // The upstream grid can still match when another app's words are present.
+    // Exercise the independent label guard without relying on OCR misreads.
+    static func labelPolicy() throws {
+        let digits = ["7", "8", "9", "4", "5", "6", "1", "2", "3"].enumerated().map {
+            ScreenText($0.element, x: 0.148 + Double($0.offset % 3) * 0.235,
+                       y: 0.557 + Double($0.offset / 3) * 0.108)
+        }
+        let labels = digits + [ScreenText("0", x: 0.383, y: 0.881), ScreenText("0", x: 0.909, y: 0.345),
+                              ScreenText("AC", x: 0.383, y: 0.449), ScreenText("%", x: 0.618, y: 0.449),
+                              ScreenText("9:41", x: 0.15, y: 0.045)]
+        guard let screen = CalculatorScreen.detect(labels) else { preconditionFailure("Invalid grid fixture") }
+        try CalculatorLabels.check(labels, screen: screen, aspect: 0.46)
+        for extra in [ScreenText("Contacts", x: 0.5, y: 0.04), ScreenText("Save", x: 0.853, y: 0.773),
+                      ScreenText("AC", x: 0.148, y: 0.449), ScreenText("0", x: 0.383, y: 0.881),
+                      ScreenText("=", x: 0.85, y: 0.54), ScreenText("7", x: .nan, y: 0.55)] {
+            do {
+                try CalculatorLabels.check(labels + [extra], screen: screen, aspect: 0.46)
+                preconditionFailure("Unexpected or misplaced label accepted")
+            } catch is CalculatorAgent.Rejection {}
+        }
+    }
+
+    static func invalidTransitions() async throws {
+        let run = UUID(), firstID = UUID()
+        func rejectSecond(_ expected: CalculatorAgent.Rejection?, _ next: () -> PhoneObservation) async throws {
+            let agent = CalculatorAgent()
+            _ = try await agent.nextAction(for: observation(zero, run: run, id: firstID))
+            try await reject(next(), agent: agent, expected: expected)
+            // Refusal is terminal, even if a valid replacement frame arrives.
+            try await reject(observation(seven, index: 1, run: run), agent: agent, expected: .ended)
+        }
+        let previous = observation(seven, index: 1, run: run)
+        try await rejectSecond(.stale) { previous }
+        try await rejectSecond(.sequence) { observation(seven, index: 1, run: run, id: firstID) }
+        try await rejectSecond(.sequence) { observation(seven, index: 1, run: UUID()) }
+        try await rejectSecond(.sequence) { observation(seven, index: 1, run: run, taps: 0) }
+        try await rejectSecond(.geometry) { observation(seven, index: 1, run: run, width: 1079) }
+        try await rejectSecond(.display) { observation(zero, index: 1, run: run) }
+        let shifted = CalculatorFixture(display: "7", offset: 0.025).png()
+        try await rejectSecond(nil) { observation(shifted, index: 1, run: run) }
+
+        for repeatID in [true, false] {
+            let agent = CalculatorAgent()
+            _ = try await agent.nextAction(for: observation(zero, run: run, id: firstID))
+            _ = try await agent.nextAction(for: observation(seven, index: 1, run: run))
+            let last = observation(repeatID ? final : seven, index: 2, run: run, id: repeatID ? firstID : UUID())
+            try await reject(last, agent: agent, expected: repeatID ? .sequence : .display)
+        }
+    }
+
+    static func cancellationAndReplay() async throws {
+        let cancelled = CalculatorAgent()
+        let pending = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await cancelled.nextAction(for: observation(zero))
+        }
+        do {
+            _ = try await pending.value
+            preconditionFailure("Cancelled task returned a decision")
+        } catch is CancellationError {}
+        try await reject(observation(zero), agent: cancelled, expected: .ended)
+
+        let agent = CalculatorAgent(), copy = agent
+        let frame = observation(zero)
+        let first = Task { try await agent.nextAction(for: frame) }
+        let duplicate = Task { try await copy.nextAction(for: frame) }
+        var taps = 0
+        for pending in [first, duplicate] {
+            do {
+                let decision = try await pending.value
+                if case .tap = decision.action { taps += 1 }
+            } catch CalculatorAgent.Rejection.sequence {}
+        }
+        precondition(taps == 1)
+        try await reject(observation(seven, index: 1, run: frame.frame.runID), agent: agent, expected: .ended)
+    }
+
+    static func main() async throws {
+        try await successfulRun()
+        try await invalidFrames()
+        try await invalidScreens()
+        try labelPolicy()
+        try await invalidTransitions()
+        try await cancellationAndReplay()
+        print("PASS: offline calculator OCR, two taps, verified finish, geometry, freshness, cancellation and replay")
+    }
+}
