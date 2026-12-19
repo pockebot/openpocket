@@ -27,8 +27,7 @@ enum CalculatorLabels {
         return request.results ?? []
     }
 
-    static func validate(_ image: CGImage, screen: CalculatorScreen,
-                         plan: CalculatorPlan = .demo) throws -> [String: ScreenText] {
+    private static func fullLabels(_ image: CGImage) throws -> [ScreenText] {
         var labels: [ScreenText] = []
         for observation in try recognize(image) {
             let box = observation.boundingBox
@@ -39,6 +38,49 @@ enum CalculatorLabels {
                 try? token.boundingBox(for: range)?.boundingBox
             }
         }
+        return labels
+    }
+
+    // A column crop occasionally loses a whole row on iPhone. Use a
+    // different segmentation of this very frame, never a second input or
+    // fused observations from different times. Require all ten actual keys.
+    static func inspectRows(_ image: CGImage) throws -> CalculatorScreen {
+        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        var labels = try fullLabels(image).filter { $0.y < 0.42 || $0.x >= 0.78 }
+        for (top, bottom) in [(0.49, 0.61), (0.61, 0.72), (0.72, 0.825), (0.825, 0.96)] {
+            let band = CGRect(x: 0, y: top * bounds.height, width: 0.78 * bounds.width,
+                              height: (bottom - top) * bounds.height).integral
+            guard let crop = image.cropping(to: band) else { throw CalculatorAgent.Rejection.image }
+            func convert(_ box: CGRect) -> CGRect {
+                CGRect(x: box.minX * band.width / bounds.width,
+                       y: 1 - (band.maxY - box.minY * band.height) / bounds.height,
+                       width: box.width * band.width / bounds.width,
+                       height: box.height * band.height / bounds.height)
+            }
+            for observation in try recognize(crop) {
+                guard let token = observation.topCandidates(1).first, token.confidence >= 0.7 else {
+                    throw CalculatorAgent.Rejection.labels
+                }
+                let parts = try expand(token.string, in: convert(observation.boundingBox)) { range in
+                    guard let box = try? token.boundingBox(for: range)?.boundingBox else { return nil }
+                    return convert(box)
+                }
+                labels += parts
+            }
+        }
+        return try completeRows(labels, aspect: bounds.width / bounds.height)
+    }
+
+    static func completeRows(_ labels: [ScreenText], aspect: Double) throws -> CalculatorScreen {
+        guard let screen = CalculatorScreen.detect(labels) else { throw CalculatorAgent.Rejection.layout }
+        let grid = try check(labels, screen: screen, aspect: aspect)
+        guard grid.count == 10 else { throw CalculatorAgent.Rejection.labels }
+        return screen
+    }
+
+    static func validate(_ image: CGImage, screen: CalculatorScreen,
+                         plan: CalculatorPlan = .demo) throws -> [String: ScreenText] {
+        var labels = try fullLabels(image)
         let aspect = Double(image.width) / Double(image.height)
         let grid = try check(labels, screen: screen, aspect: aspect)
         let missing = Set([plan.first, plan.second]).subtracting(grid.keys)

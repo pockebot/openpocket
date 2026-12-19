@@ -136,7 +136,17 @@ struct CalculatorAgent: PhoneAgent {
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
               image.width == frame.width, image.height == frame.height else { throw Rejection.image }
         try Task.checkCancellation()
-        guard let screen = try CalculatorOCR.read(image).screen else { throw Rejection.layout }
+        let read = try CalculatorOCR.read(image)
+        let screen: CalculatorScreen
+        if let recognized = read.screen {
+            screen = recognized
+        } else {
+            let issue = read.diagnostics
+            guard issue.reason == "incompleteOrAmbiguousGrid", !issue.missingDigits.isEmpty,
+                  issue.ambiguousDigits.isEmpty else { throw Rejection.layout }
+            try Task.checkCancellation()
+            screen = try CalculatorLabels.inspectRows(image)
+        }
         try Task.checkCancellation()
         return (screen, try CalculatorLabels.validate(image, screen: screen, plan: plan))
     }

@@ -117,6 +117,14 @@ enum CalculatorAgentTests {
         guard let screen = CalculatorScreen.detect(labels) else { preconditionFailure("Invalid grid fixture") }
         let grid = try CalculatorLabels.check(labels, screen: screen, aspect: 0.46)
         precondition(grid.count == 10)
+        let recovered = try CalculatorLabels.completeRows(labels, aspect: 0.46)
+        precondition(recovered.display == "0")
+        for key in 0..<10 {
+            var missing = labels
+            let duplicate = missing.remove(at: key)
+            precondition((try? CalculatorLabels.completeRows(missing, aspect: 0.46)) == nil)
+            precondition((try? CalculatorLabels.completeRows(labels + [duplicate], aspect: 0.46)) == nil)
+        }
         for number in 10...99 {
             if [1, 6].contains(number / 10) {
                 precondition(CalculatorPlan(String(number)) == nil)
