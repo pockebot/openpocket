@@ -18,11 +18,12 @@ public struct PocketModelConfig: Sendable {
 }
 
 enum PlanError: LocalizedError {
-    case invalid, unrecognized, invalidEndpoint, badPlan, network, http(Int)
+    case invalid, unrecognized, invalidLink, invalidEndpoint, badPlan, network, http(Int)
     var errorDescription: String? {
         switch self {
         case .invalid: return "每次请输入 1 到 2,000 个字符，最多 8 步，每步之间用分号分隔。"
         case .unrecognized: return "未找到可执行的本地指令。试试“记笔记 周五开会；计算 (12+3)*4”，或在设置中配置模型。"
+        case .invalidLink: return "仅支持打开已知地图或不含登录信息的完整 HTTPS 网址。"
         case .invalidEndpoint: return "请检查 HTTPS 模型服务地址、模型名称和密钥。"
         case .badPlan: return "模型返回了无法验证的计划，未执行任何操作。"
         case .network: return "无法访问模型服务，请检查网络或切换到本地模式。"
@@ -91,7 +92,7 @@ public enum PocketPlanner {
                          "苹果地图": "https://maps.apple.com/", "苹果官网": "https://www.apple.com/"]
             guard let url = URL(string: links[text.lowercased()] ?? text),
                   url.scheme?.lowercased() == "https", url.host?.isEmpty == false,
-                  url.user == nil, url.password == nil else { throw PlanError.unrecognized }
+                  url.user == nil, url.password == nil else { throw PlanError.invalidLink }
             return .open(url)
         }
         return nil

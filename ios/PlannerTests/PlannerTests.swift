@@ -34,6 +34,12 @@ enum PlannerTests {
             _ = try await PocketPlanner.plan("计时 非法", model: .init(endpoint: URL(string:"http://invalid.local")!, model:"", apiKey:""))
             preconditionFailure("Forwarded malformed private input")
         } catch PlanError.invalid {}
+        for link in ["打开 file:///tmp", "打开 http://foo.local", "打开 https://me:secret@example.org"] {
+            do {
+                _ = try await PocketPlanner.plan(link)
+                preconditionFailure("Link should not trigger model fallback")
+            } catch PlanError.invalidLink {}
+        }
         for endpoint in ["https://example.org/v1","https://example.org/v1/chat/completions"] {
             let request = try ModelPlanner.request("整理", using: .init(endpoint: URL(string: endpoint)!, model:"test",apiKey:"demo"))
             precondition(request.url?.absoluteString == "https://example.org/v1/chat/completions")
