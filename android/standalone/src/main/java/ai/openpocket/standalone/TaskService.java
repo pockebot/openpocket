@@ -34,7 +34,7 @@ public final class TaskService extends AccessibilityService {
     private final Handler main = new Handler(Looper.getMainLooper());
     private Session session;
     private LinearLayout panel;
-    private Button accept, stop;
+    private Button accept, stop, next;
     private TextView description;
     private ScrollView details;
     private WindowManager.LayoutParams position;
@@ -50,7 +50,8 @@ public final class TaskService extends AccessibilityService {
         final String label;
         final long started = SystemClock.elapsedRealtime();
         long lastInput = started;
-        long approvalAvailableAt;
+        ApprovalGate review;
+        long deadline() { return ApprovalGate.deadline(started,lastInput); }
         int index;
         boolean entered;
         Screen proposal;
@@ -120,7 +121,7 @@ public final class TaskService extends AccessibilityService {
         Session s=session;
         if (s==null) return;
         long now=SystemClock.elapsedRealtime();
-        if (now-s.started>300000 || now-s.lastInput>90000 || !unlocked()
+        if (ApprovalGate.expired(s.deadline(),now) || !unlocked()
                 || panel==null || !panel.isShown()) {
             end("超时、锁屏或审批栏不可见");
             return;
@@ -204,11 +205,14 @@ public final class TaskService extends AccessibilityService {
 
     private void askModel(Session s) {
         ModelClient turn=s.pending;
+        long confirmed=SystemClock.elapsedRealtime();
+        if (ApprovalGate.expired(s.deadline(),confirmed)) { end("审批已过期"); return; }
         update("正在向 " + s.model.endpoint.getHost()+" 请求下一步…");
-        s.lastInput=SystemClock.elapsedRealtime();
+        s.lastInput=confirmed;
+        long deadline=s.deadline();
         new Thread(() -> {
             try {
-                Suggestion reply=turn.request();
+                Suggestion reply=turn.request(deadline);
                 main.post(() -> {
                     if (session!=s || s.pending!=turn) return;
                     s.pending=null;
@@ -251,26 +255,49 @@ public final class TaskService extends AccessibilityService {
     }
 
     private void arm(Session s,Screen screen,String title) {
-        s.approvalAvailableAt=SystemClock.elapsedRealtime()+500;
+        s.review=new ApprovalGate();
         accept.setText(title);
         details.scrollTo(0,0);
+        // Wait for the new text's first layout before deciding whether any pages are hidden.
+        details.post(() -> {
+            if (s==session && s.proposal==screen && s.review!=null) refreshReview();
+        });
+    }
+
+    private void refreshReview() {
+        Session s=session;
+        if (s==null || s.review==null) return;
+        ApprovalGate gate=s.review;
+        boolean more=details.canScrollVertically(1);
+        gate.pageChanged(more,SystemClock.elapsedRealtime());
+        accept.setEnabled(false);
+        accept.setAlpha(.5f);
+        next.setEnabled(more);
+        next.setAlpha(more?1f:.45f);
+        if (more) return;
         main.postDelayed(() -> {
-            if (s==session && s.proposal==screen) {
+            if (s==session && gate==s.review
+                    && gate.allows(details.canScrollVertically(1),s.deadline(),SystemClock.elapsedRealtime())) {
                 accept.setEnabled(true);
-                if (details.canScrollVertically(1)) accept.setText("下页");
                 accept.setAlpha(1f);
             }
-        },500);
+        },ApprovalGate.REVIEW_MS);
+    }
+
+    private boolean active(Session s) {
+        if (s!=session) return false;
+        if (ApprovalGate.expired(s.deadline(),SystemClock.elapsedRealtime()) || !unlocked()
+                || panel==null || !panel.isShown()) {
+            end("超时、锁屏或审批栏不可见");
+            return false;
+        }
+        return true;
     }
 
     private void approve() {
         Session s=session;
-        if (s==null || s.proposal==null || !accept.isEnabled()
-                || SystemClock.elapsedRealtime()<s.approvalAvailableAt) return;
-        if (details.canScrollVertically(1)) {
-            details.pageScroll(View.FOCUS_DOWN);
-            return;
-        }
+        if (s==null || s.proposal==null || s.review==null || !active(s) || !accept.isEnabled()
+                || !s.review.allows(details.canScrollVertically(1),s.deadline(),SystemClock.elapsedRealtime())) return;
         update("正在核对并执行…");
         try {
             Frame frame=observe(s);
@@ -278,11 +305,14 @@ public final class TaskService extends AccessibilityService {
                 end("预览后页面有变，未执行该步");
                 return;
             }
+            // Window collection can block: do not authorize an action using a pre-observation timestamp.
+            if (!active(s)) return;
             if (s.pending!=null) {
                 askModel(s);
                 return;
             }
             Screen.Item item=frame.screen.byId(s.proposedItem.id);
+            if (ApprovalGate.expired(s.deadline(),SystemClock.elapsedRealtime())) { end("审批已过期"); return; }
             if (!frame.perform(s.step,item)) {
                 end("控件拒绝操作，未重试");
                 return;
@@ -335,6 +365,9 @@ public final class TaskService extends AccessibilityService {
     }
 
     private void update(String text) {
+        if (session!=null) session.review=null;
+        next.setEnabled(false);
+        next.setAlpha(.45f);
         details.scrollTo(0,0);
         description.setText(text);
         accept.setText("等待");
@@ -362,11 +395,8 @@ public final class TaskService extends AccessibilityService {
         description=ui.label("",15,WHITE,true);
         details.addView(description);
         details.setScrollbarFadingEnabled(false);
-        details.setOnScrollChangeListener((v,x,y,oldX,oldY) -> {
-            if (session!=null && accept!=null && accept.isEnabled()) {
-                accept.setText(v.canScrollVertically(1)?"下页":session.pending==null?"批准":"发送");
-            }
-        });
+        details.setOnScrollChangeListener((v,x,y,oldX,oldY) -> refreshReview());
+        details.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> refreshReview());
         description.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         LinearLayout row=ui.add(panel,ui.stack(true),6);
         stop=ui.button("停止",WHITE,RED,() -> cancel("手动停止"));
@@ -376,6 +406,9 @@ public final class TaskService extends AccessibilityService {
             try { getSystemService(WindowManager.class).updateViewLayout(panel,position); }
             catch (RuntimeException lost) { cancel("审批栏不可用"); }
         }),1);
+        // Fixed, separate hit targets: releasing a page turn can never approve or send.
+        next=ui.button("下页",INK,WHITE,() -> details.pageScroll(View.FOCUS_DOWN));
+        ui.flex(row,next,1);
         accept=ui.button("批准",PEACH,ORANGE,this::approve);
         ui.flex(row,accept,1);
         position=new WindowManager.LayoutParams(-1,-2,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,

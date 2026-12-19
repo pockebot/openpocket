@@ -25,6 +25,25 @@ public final class CoreTest {
         catch (IllegalArgumentException expected) { tests++; }
     }
     public static void main(String[] args) {
+        long idle=ApprovalGate.deadline(1_000L,1_500L);
+        check(idle==91_500L);
+        check(!ApprovalGate.expired(idle,idle-1));
+        check(ApprovalGate.expired(idle,idle));
+        long hard=ApprovalGate.deadline(1_000L,300_999L);
+        check(hard==301_000L);
+        check(ApprovalGate.expired(hard,hard));
+        check(ApprovalGate.expired(hard,hard+1));
+        ApprovalGate review=new ApprovalGate();
+        check(!review.allows(false,hard,2_000L));
+        review.pageChanged(true,2_000L);
+        check(!review.allows(false,hard,3_000L));
+        review.pageChanged(false,3_000L);
+        check(!review.allows(false,hard,3_499L));
+        check(review.allows(false,hard,3_500L));
+        check(!review.allows(true,hard,3_500L));
+        check(!review.allows(false,hard,hard));
+        review.pageChanged(true,3_501L);
+        check(!review.allows(false,hard,4_500L));
         Commands.Plan math = Commands.parse("请帮我计算 (12+3)*4");
         check(math.result.equals("60"));
         check(math.steps.size() == 9);

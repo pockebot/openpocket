@@ -69,12 +69,19 @@ final class ModelClient {
         if (active!=null) new Thread(active::disconnect,"OpenPocket-cancel").start();
     }
 
-    Suggestion request() throws IOException, JSONException {
+    private void requireTime(long deadline) throws IOException {
+        if (cancelled.get() || ApprovalGate.expired(deadline,android.os.SystemClock.elapsedRealtime())) {
+            throw new IOException();
+        }
+    }
+
+    Suggestion request(long deadline) throws IOException, JSONException {
+        requireTime(deadline);
         byte[] body=body().getBytes(StandardCharsets.UTF_8);
         HttpsURLConnection http=(HttpsURLConnection) config.endpoint.toURL().openConnection();
         connection=http;
         try {
-            if (cancelled.get()) throw new IOException();
+            requireTime(deadline);
             http.setInstanceFollowRedirects(false);
             http.setUseCaches(false);
             http.setConnectTimeout(12000);
@@ -85,8 +92,9 @@ final class ModelClient {
             http.setRequestProperty("Authorization","Bearer "+config.key);
             http.setDoOutput(true);
             http.setFixedLengthStreamingMode(body.length);
+            requireTime(deadline);
             try (OutputStream out=http.getOutputStream()) {
-                if (cancelled.get()) throw new IOException();
+                requireTime(deadline);
                 out.write(body);
             }
             if (http.getResponseCode()!=200 || cancelled.get()) throw new IOException();
