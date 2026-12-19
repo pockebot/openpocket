@@ -54,6 +54,14 @@ public final class LabActivity extends Activity {
             result.setText("Private");
         });
         column.addView(sensitive);
+        Button longDescription=new Button(this);
+        longDescription.setAllCaps(false);
+        longDescription.setText("Long field");
+        longDescription.setOnClickListener(v -> {
+            field.setContentDescription("Detailed information for this empty sample field. ".repeat(4));
+            result.setText("Long preview");
+        });
+        column.addView(longDescription);
         for (int i = 1; i <= 40; i++) {
             TextView row = new TextView(this);
             row.setText("Row " + i);

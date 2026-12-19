@@ -71,7 +71,8 @@ function approval(allow) {
   assert.ok(match && /Window #\d+ Window\{[^\n]+ u0 OpenPocket\}:/.test(w), "No approval panel");
   const [,x,y,u,v]=match.map(Number);
   assert.ok(y>1000 && u-x===960 && v-y>=200, "Unexpected approval panel geometry");
-  tap(lab,[allow?770:180,v-95]);
+  tap(lab,[allow==="page"?590:allow?825:150,v-95]);
+  return v-y;
 }
 
 await launch();
@@ -89,9 +90,10 @@ point(completed,"60");
 point(completed,"结果已核对");
 tap(app,point(completed,"完成"));
 await sleep(400);
-tap(app,demo);
+// The previous task can wrap differently. Resolve positions again after replacing it.
+tap(app,point(dump(app),"试一试：计算 (12+3) × 4"));
 await sleep(450);
-tap(app,start);
+tap(app,point(dump(app),"开始演练"));
 await sleep(680);
 tap(app,point(completed,"完成"));
 await sleep(400);
@@ -169,6 +171,25 @@ await sleep(900);
 point(dump(lab),"Sample");
 await returned("预览后页面有变");
 console.log("PASS stale preview blocked");
+
+await cross("tap Long field then type " + "W".repeat(100));
+approval(true);
+await sleep(1650);
+// Height cap uses available display height excluding the status and navigation bars.
+// Attempting approval before reaching the bottom must not fill the field.
+assert.ok(approval(true)>=760,"Expected a long, paginated review");
+await sleep(600);
+approval("page");
+await sleep(800);
+approval("page");
+await sleep(850);
+approval(false);
+await sleep(700);
+const untouched=dump(lab);
+point(untouched,"Long preview");
+point(untouched,"Sample");
+await returned("手动停止  ·  已执行 1 步");
+console.log("PASS page button remains separate and never approves");
 
 input("swipe",450,400,450,1600,350);
 await sleep(500);
