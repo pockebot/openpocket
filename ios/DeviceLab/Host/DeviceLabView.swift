@@ -5,18 +5,35 @@ struct DeviceLabView: View {
     @State private var model = DeviceLabModel()
     @State private var consent = false
     @State private var confirming = false
+    @State private var dictation = Dictation()
+    @State private var visualKey = ""
 
     var body: some View {
         NavigationStack {
             List {
-                if let draft = model.goalDraft, model.canSelectPlan {
+                if model.canSelectPlan {
+                    Picker("执行方式", selection: Binding(get: { model.visualMode }, set: {
+                        dictation.cancel()
+                        visualKey = ""
+                        resetConsent()
+                        model.selectVisual($0)
+                    })) {
+                        Text("视觉模型").tag(true)
+                        Text("离线诊断").tag(false)
+                    }.pickerStyle(.segmented)
+                }
+                if model.visualMode {
+                    visualEditor
+                } else if let draft = model.goalDraft, model.canSelectPlan {
                     goalEditor(draft)
                 } else {
                     selectedGoal
                 }
                 Section("操作范围与隐私") {
                     Text("仅按画面匹配，不能可靠核验前台应用身份，可能误识别。验证期间不要切到其他应用或接收敏感通知。")
-                    Text("画面只在本机处理，不上传、不存图。验证时 OpenPocket 会短暂进入后台，切回即停止验证。停止连接只关闭本应用的隧道。")
+                    if model.visualMode { Text(visualDisclosure) }
+                    else { Text("离线模式：画面只在本机处理，不上传、不存图。") }
+                    Text("验证时 OpenPocket 会短暂进入后台，切回即停止。停止连接只关闭本应用的隧道。")
                 }
                 .font(.subheadline)
             }
@@ -33,17 +50,22 @@ struct DeviceLabView: View {
                     }
                 }
             }
-            .alert("仅授权本次输入 \(model.plan.digits)？", isPresented: $confirming) {
+            .alert(model.visualMode ? "授权本次发送画面并操作计算器？" : "仅授权本次输入 \(model.plan.digits)？", isPresented: $confirming) {
                 Button("取消", role: .cancel) { resetConsent() }
                 Button("授权并开始") {
                     guard consent, scenePhase == .active, model.phase == .ready, model.goalDraft == nil else {
                         return resetConsent()
                     }
                     resetConsent()
-                    model.controller.arm()
+                    model.controller.arm(visualKey: model.visualMode ? visualKey : nil)
+                    visualKey = ""
                 }
             } message: {
-                Text("只切到已清零、无敏感内容的系统计算器。OpenPocket 将在后台短暂读取画面，先点 \(model.tens)，再点 \(model.ones)，最多两次。无法核验应用身份。画面不上传、不存图。切回即停。")
+                if let goal = model.visualGoal {
+                    Text("\(goal.instruction)\n\(visualDisclosure)\n只切到已清零的系统计算器。切回即停。")
+                } else {
+                    Text("只切到已清零、无敏感内容的系统计算器。先点 \(model.tens)，再点 \(model.ones)，最多两次。无法核验应用身份。画面不上传、不存图。切回即停。")
+                }
             }
         }
         .overlay {
@@ -52,16 +74,59 @@ struct DeviceLabView: View {
                     .overlay(Text("OpenPocket").font(.headline))
             }
         }
-        .onChange(of: model.phase) { _, _ in resetConsent() }
+        .onChange(of: model.phase) { _, _ in
+            if model.canSelectPlan { visualKey = "" }
+            resetConsent()
+        }
         .onChange(of: model.plan.digits) { _, _ in resetConsent() }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { resetConsent() }
+            if phase != .active {
+                if dictation.phase != .requesting { dictation.cancel() }
+                visualKey = ""
+                resetConsent()
+            }
             model.controller.sceneChanged(phase)
         }
         .onDisappear {
+            dictation.cancel()
+            visualKey = ""
             resetConsent()
             if scenePhase == .active, model.phase.canStop { model.controller.stop() }
         }
+    }
+
+    private var visualDisclosure: String {
+        let count = model.visualGoal?.readings.count ?? 8
+        return "本次最多发送 \(count) 张遮挡顶部的屏幕关键帧和指令文字给 OpenAI（\(RealtimeVision.model)），按 API 计费。不是 ChatGPT 订阅。无法核验前台应用身份，通知或其他内容仍可能入图。仅用于没有个人内容的测试环境。"
+    }
+
+    @ViewBuilder private var visualEditor: some View {
+        Section {
+            if model.canSelectPlan {
+                TextField("说出或输入一个计算任务", text: Binding(
+                    get: { model.visualText }, set: { model.editVisual($0) }
+                ), axis: .vertical)
+                    .lineLimit(1...3)
+                    .autocorrectionDisabled()
+                    .disabled(dictation.active)
+                Button {
+                    if dictation.active { dictation.finish() }
+                    else { dictation.begin { model.editVisual($0) } }
+                } label: {
+                    Label(dictation.active ? "结束听写" : "说一句话", systemImage: dictation.active ? "stop.circle" : "mic")
+                }
+                if let text = dictation.feedback { Text(text).font(.caption) }
+            } else {
+                Text(verbatim: model.visualText)
+            }
+            if let goal = model.visualGoal {
+                Text("最多 \(goal.keys.count) 次点按，逐帧核对，最后一帧只读结果。")
+            } else {
+                Text("支持两个 1–99 的整数做一次四则运算，结果必须是 0–999 的整数；也可要求输入并核对两位数。")
+            }
+            Text(verbatim: model.status).font(.callout)
+        } header: { Text("视觉模型 · 系统计算器 · 实验功能") }
+        Section { controls } header: { Text(model.phase.step) }
     }
 
     @ViewBuilder private var selectedGoal: some View {
@@ -177,6 +242,7 @@ struct DeviceLabView: View {
                 guard scenePhase == .active, model.goalDraft == nil, model.canSelectPlan else { return }
                 model.controller.enableTunnel()
             }
+            .disabled(model.visualMode && (model.visualGoal == nil || dictation.active))
             .accessibilityIdentifier("lab.tunnel")
             Label("首次使用需在本机设置中配对。已配对可跳过。", systemImage: "2.circle")
             Label("将计算器清零并保持竖屏，再回来授权画面连接。", systemImage: "3.circle")
@@ -206,10 +272,17 @@ struct DeviceLabView: View {
         case .ready:
             Text("当前正在接收本应用画面。只在系统计算器已清零、无敏感内容且可直接切换时开始。")
             Text("授权后立即切到系统计算器。进入后台 4 秒后开始识别，请保持竖屏，不要手动点按。")
-            Toggle("我已准备好，只授权本次在后台识别计算器画面，先点 \(model.tens)，再点 \(model.ones)。", isOn: $consent)
+            if model.visualMode {
+                SecureField("本次使用的 OpenAI API Key", text: $visualKey)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onChange(of: visualKey) { _, _ in resetConsent() }
+                Text(visualDisclosure).font(.footnote)
+            }
+            Toggle(model.visualMode ? "只授权上面的任务、画面发送和自动点按。" : "我已准备好，只授权本次在后台识别计算器画面，先点 \(model.tens)，再点 \(model.ones)。", isOn: $consent)
                 .accessibilityIdentifier("lab.consent")
-            Button("开始验证 \(model.plan.progression)") { confirming = true }
-                .disabled(!consent || scenePhase != .active)
+            Button(model.visualMode ? "开始视觉任务" : "开始验证 \(model.plan.progression)") { confirming = true }
+                .disabled(!consent || scenePhase != .active || (model.visualMode && (visualKey.isEmpty || model.visualGoal == nil)))
                 .accessibilityIdentifier("lab.arm")
         case .armed, .running:
             Text("请直接切到显示 0 的系统计算器，保持画面不动。不要切到其他应用。切回 OpenPocket 即停止。")

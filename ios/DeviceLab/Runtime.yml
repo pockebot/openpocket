@@ -66,6 +66,7 @@ targets:
     sources:
       - path: Host
       - path: Policy
+      - path: Visual
       - path: ${CELL_USE_ROOT}/Runtime/Sources/PhoneProbeRouting
       - path: ${CELL_USE_ROOT}/Licenses/DeviceHub-MIT.txt
         buildPhase: resources

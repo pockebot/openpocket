@@ -15,9 +15,28 @@ final class DeviceLabModel {
     var pairingCode: String?
     private(set) var plan: CalculatorPlan = .demo
     private(set) var goalDraft: String?
+    private(set) var visualMode = false
+    private(set) var visualText = ""
+    var visualGoal: VisualGoal? { visualMode ? VisualGoal.parse(visualText) : nil }
+
+    func selectVisual(_ selected: Bool) {
+        guard canSelectPlan, visualMode != selected else { return }
+        visualMode = selected
+        goalDraft = nil
+        visualText = ""
+        phase = .idle
+        status = "尚未连接。"
+    }
+
+    func editVisual(_ text: String) {
+        guard visualMode, canSelectPlan else { return }
+        phase = .idle
+        status = "目标已修改，尚未连接。"
+        visualText = text
+    }
 
     func editGoal(_ text: String) {
-        guard canSelectPlan else { return }
+        guard canSelectPlan, !visualMode else { return }
         goalDraft = text
     }
 

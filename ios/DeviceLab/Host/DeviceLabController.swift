@@ -14,7 +14,7 @@ import SwiftUI
 import UserNotifications
 
 /// Development build only. There is no network command server, arbitrary
-/// target selector, imported pairing record, script or model at this boundary.
+/// target selector, imported pairing record or script at this boundary.
 @MainActor
 final class DeviceLabController {
     private weak var view: DeviceLabModel?
@@ -25,6 +25,7 @@ final class DeviceLabController {
     private var target: DeviceID?
     private var session: DeviceSession?
     private var runtime: CellUseRuntime?
+    private var visual: VisualAgent?
     private var generation = UUID()
     private var operation: Task<Void, Never>?
     private var events: Task<Void, Never>?
@@ -233,29 +234,44 @@ final class DeviceLabController {
         return (0...2).contains(Date().timeIntervalSince(lastFrame))
     }
 
-    func arm() {
+    func arm(visualKey: String? = nil) {
         guard let view, view.phase == .ready else { return }
         guard !background, UIApplication.shared.applicationState == .active,
               inputReady, fresh, tunnel.status == .connected, let session else {
             end(.failed, "连接未就绪或画面过期，未执行。"); return
         }
         let id = generation
-        // Snapshot the exact digits disclosed at confirmation. Never read a
-        // later UI selection to decide the next key or label a previous result.
+        // Snapshot the disclosed goal. No API credentials or remote
+        // requests are used by the local mode, even when Keychain is populated.
         let plan = view.plan
-        let run = CellUseRuntime(runID: id, session: session, agent: CalculatorAgent(plan: plan),
+        let goal = view.visualGoal
+        let run: CellUseRuntime
+        if view.visualMode {
+            guard let goal, let visualKey, let channel = try? RealtimeVision(apiKey: visualKey) else {
+                end(.failed, "视觉任务或本次 API 密钥无效，未发送画面。"); return
+            }
+            let agent = VisualAgent(runID: id, goal: goal, client: channel)
+            visual = agent
+            run = CellUseRuntime(runID: id, session: session, agent: agent,
+                                 configuration: VisualAgent.limits(for: goal))
+        } else {
+            guard visualKey == nil else { end(.failed, "执行模式不一致。"); return }
+            run = CellUseRuntime(runID: id, session: session, agent: CalculatorAgent(plan: plan),
                                  configuration: CalculatorAgent.limits)
+        }
         runtime = run
         run.onEnded = { [weak self, weak run] in
             guard let self, let run, self.generation == id else { return }
             let snapshot = run.snapshot
-            if CalculatorAgent.verified(snapshot) {
+            if let goal, VisualAgent.verified(snapshot, goal: goal) {
+                self.end(.verified, "模型已读回 \(goal.result)，与本机核算相符。\(snapshot.acceptedTapCount) 次点按，\(snapshot.observations.count) 帧。请在系统计算器核实。")
+            } else if goal == nil, CalculatorAgent.verified(snapshot) {
                 self.end(.verified, "画面已核对 \(plan.progression)。请在系统计算器再次核实。")
             } else {
                 let reason: String
                 switch snapshot.stopReason {
                 case "deliveryUncertainNoRetry": reason = "点按送达状态不明，请在计算器核对。"
-                case "agentFailed": reason = "计算器画面、键盘布局或读数未通过校验。"
+                case "agentFailed": reason = goal == nil ? "计算器画面、键盘布局或读数未通过校验。" : "画面、模型响应或实际读数未通过验证，未切换到其他模式。"
                 case "screenChangedDuringDecision": reason = "识别期间画面发生变化或无法复核，已停止。"
                 case "freshFrameTimedOut", "staleDecision", "decisionTimedOut", "runTimedOut":
                     reason = "没能在限时内用新画面核对结果。"
@@ -371,6 +387,10 @@ final class DeviceLabController {
         frames?.cancel()
         runtime?.cancel("closed", notify: false)
         runtime = nil
+        if let visual {
+            self.visual = nil
+            Task { await visual.stop() }
+        }
         session = nil
         inputReady = false
         lastFrame = nil
