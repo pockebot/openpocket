@@ -21,6 +21,7 @@ import { DashboardServer, type DashboardGatewayStatus } from "./dashboard/server
 import { HumanAuthBridge } from "./human-auth/bridge.js";
 import { LocalHumanAuthStack } from "./human-auth/local-stack.js";
 import { SkillLoader, type LoadedSkill } from "./skills/skill-loader.js";
+import { mobileTemplate, templateFromSkill } from "./skills/mobile-template.js";
 import { validateSkillPath } from "./skills/spec-validator.js";
 import { ScriptExecutor } from "./tools/script-executor.js";
 import { runSetupWizard } from "./onboarding/setup-wizard.js";
@@ -130,6 +131,7 @@ Usage:
   openpocket [--config <path> | --agent <id>] emulator type --text <text> [--device <id>]
   openpocket [--config <path> | --agent <id>] agent [--model <name>] <task>
   openpocket [--config <path> | --agent <id>] skills list|load [--all]|validate [--strict]
+  openpocket skills mobile <name> <instruction> | mobile --from <skill-id>
   openpocket [--config <path> | --agent <id>] script run [--file <path> | --text <script>] [--timeout <sec>]
   openpocket [--config <path> | --agent <id>] cron list|add|remove|enable|disable [options]
   openpocket [--config <path> | --agent <id>] channels login --channel <name>
@@ -182,6 +184,7 @@ Examples:
   openpocket skills load
   openpocket skills load --all
   openpocket skills validate --strict
+  openpocket skills mobile "Demo" "计算 (12+3)*4"
   openpocket script run --text "echo hello"
   openpocket cron list
   openpocket cron add --id daily-slack-checkin --name "Daily Slack Check-in" --cron "0 8 * * *" --tz Asia/Shanghai --task "Open Slack and complete check-in" --channel telegram --to 12345
@@ -1723,6 +1726,19 @@ async function runInstallCliCommand(): Promise<number> {
 
 async function runSkillsCommand(configPath: string | undefined, args: string[]): Promise<number> {
   const sub = args[0];
+  if (sub === "mobile") {
+    if (args.length !== 3) {
+      throw new Error("Usage: openpocket skills mobile <name> <instruction> | mobile --from <skill-id>");
+    }
+    if (args[1] === "--from") {
+      const skill = new SkillLoader(loadConfig(configPath)).loadDetailedAll().find(item => item.id === args[2]);
+      if (!skill) throw new Error("The requested skill is not available.");
+      printRaw(JSON.stringify(templateFromSkill(skill)));
+    } else {
+      printRaw(JSON.stringify(mobileTemplate(args[1], args[2])));
+    }
+    return 0;
+  }
   if (sub !== "list" && sub !== "load" && sub !== "validate") {
     throw new Error(`Unknown skills subcommand: ${sub ?? "(missing)"}`);
   }
