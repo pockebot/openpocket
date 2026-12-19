@@ -90,7 +90,11 @@ enum DeviceIntegration {
             switch key {
             case "用系统计算器计算", "复制算式":
                 guard (try? PocketPlanner.calculate(value)) != nil else { return nil }
-                return .calculate(value, copyExpression: key == "复制算式")
+                if key == "复制算式" {
+                    guard let plain = try? Arithmetic.clipboardText(value) else { return nil }
+                    return .calculate(plain, copyExpression: true)
+                }
+                return .calculate(value, copyExpression: false)
             case "在地图搜索", "地图搜索", "导航到":
                 return .map(value, directions: key == "导航到")
             case "运行快捷指令": return .shortcut(value)

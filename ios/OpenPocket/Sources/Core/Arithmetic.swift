@@ -13,14 +13,23 @@ enum Arithmetic {
         }
     }
 
-    static func result(_ expression: String) throws -> String {
+    private static func normalized(_ expression: String) throws -> String {
         guard !expression.isEmpty, expression.utf8.count <= 512 else { throw Failure.invalid }
         let symbols = ["乘以":"*", "除以":"/", "加上":"+", "减去":"-", "加":"+", "减":"-",
                        "乘":"*", "除":"/", "÷":"/", "×":"*", "−":"-", "✕":"*", "等于多少":"", "是多少":""]
-        let ascii = expression.precomposedStringWithCompatibilityMapping
-        let cleaned = symbols.keys.sorted { $0.count > $1.count }.reduce(ascii) {
+        let ascii = expression.folding(options: .widthInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+        return symbols.keys.sorted { $0.count > $1.count }.reduce(ascii) {
             $0.replacingOccurrences(of: $1, with: symbols[$1]!)
         }
+    }
+
+    static func clipboardText(_ expression: String) throws -> String {
+        _ = try result(expression)
+        return try normalized(expression).filter { !$0.isWhitespace && $0 != "=" }
+    }
+
+    static func result(_ expression: String) throws -> String {
+        let cleaned = try normalized(expression)
         var parser = Parser(bytes: Array(cleaned.utf8))
         let value = try parser.sum(0)
         _ = parser.take(61)

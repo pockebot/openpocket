@@ -31,6 +31,8 @@ enum DeviceIntegrationTests {
         precondition(DeviceIntegration.parse("两 分钟 后提醒我 走走") == .reminder(120, "走走"))
         precondition(!DeviceIntegration.isHandoff("计时 20秒"))
         precondition(DeviceIntegration.parse("复制算式 12+34") == .calculate("12+34", copyExpression: true))
+        precondition(DeviceIntegration.parse("复制算式 7 乘以 8 等于多少") == .calculate("7*8", copyExpression: true))
+        precondition(DeviceIntegration.parse("复制算式 3²") == nil)
         precondition(DeviceIntegration.parse("用系统计算器计算 12+34") == .calculate("12+34", copyExpression: false))
         precondition(DeviceIntegration.preview("复制算式 2+3")?.contains("剪贴板") == true)
         precondition(DeviceIntegration.preview("用系统计算器计算 2+3")?.contains("不会复制") == true)
