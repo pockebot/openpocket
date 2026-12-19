@@ -100,7 +100,36 @@ assert.equal(data.automaticLabDeviceTested, false);
 console.log("PASS: recorded Pixel one-start Calculator run: 36 + 28 = 64, 6 steps, 0 mid-run approvals");
 JS
 fi
-for file in OpenPocket-Android.apk ios/OpenPocket-iOS.ipa; do
+files=(OpenPocket-Android.apk ios/OpenPocket-iOS.ipa)
+if [[ -d "$dir/ios-probe" ]] || grep -qF 'ios-probe/OpenPocket-iOS-Probe.ipa' "$dir/ACCEPTANCE.md"; then
+    probe="$dir/ios-probe"
+    bundle="$probe/Payload/OpenPocket.app"
+    codesign --verify --deep --strict "$bundle"
+    [[ $(plutil -extract CFBundleIdentifier raw "$bundle/Info.plist") == ai.openpocket.mobile ]]
+    [[ $(plutil -extract CFBundleVersion raw "$bundle/Info.plist") == 6 ]]
+    [[ $(plutil -extract CFBundleShortVersionString raw "$bundle/Info.plist") == 0.2.4 ]]
+    [[ -s "$bundle/embedded.mobileprovision" && ! -e "$bundle/PlugIns" ]]
+    archive="$probe/OpenPocket-iOS-Probe.ipa"
+    unzip -tq "$archive"
+    entries=$(zipinfo -1 "$archive" | grep -v '/$')
+    [[ $(wc -l <<<"$entries") -eq $(find "$bundle" -type f | wc -l) ]]
+    [[ $(sort -u <<<"$entries" | wc -l) -eq $(wc -l <<<"$entries") ]]
+    while IFS= read -r entry; do
+        [[ "$entry" == Payload/OpenPocket.app/* && "$entry" != *'..'* ]]
+        unzip -p "$archive" "$entry" | cmp - "$probe/$entry"
+    done <<<"$entries"
+    node ios/DeviceLab/OnPhone/verify.mjs "$probe/Acceptance"
+    files+=(ios-probe/OpenPocket-iOS-Probe.ipa)
+fi
+if [[ -d "$dir/android/Build6" ]] || grep -qF 'android/Build6/OpenPocket-Android.apk' "$dir/ACCEPTANCE.md"; then
+    candidate="$dir/android/Build6/OpenPocket-Android.apk"
+    "$tools/apksigner" verify --min-sdk-version 30 "$candidate"
+    "$tools/zipalign" -c 4 "$candidate"
+    candidate_info=$("$tools/aapt2" dump badging "$candidate")
+    grep -F "package: name='ai.openpocket.standalone' versionCode='6' versionName='0.3.1'" <<<"$candidate_info"
+    files+=(android/Build6/OpenPocket-Android.apk)
+fi
+for file in "${files[@]}"; do
     read -r hash _ < <(shasum -a 256 "$dir/$file")
     grep -Fx "$hash  $file" "$dir/ACCEPTANCE.md" || {
         echo "No matching acceptance digest for $file." >&2
