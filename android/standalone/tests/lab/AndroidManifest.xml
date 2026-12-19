@@ -4,6 +4,9 @@
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36"/>
     <application android:label="Pocket Lab" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <!-- Isolate the single-use URL handler from the main UI fixture and all other apps. -->
+        <activity android:name=".TransportActivity" android:exported="true"
+            android:process=":transport"/>
         <activity android:name=".LabActivity" android:exported="true"
             android:windowSoftInputMode="stateHidden|adjustResize">
             <intent-filter>
