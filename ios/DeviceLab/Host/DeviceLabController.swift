@@ -66,7 +66,8 @@ final class DeviceLabController {
         // Diagnostics stay in a bounded volatile buffer, with no disk or upload clients.
         let recorder = try DiagnosticRecorder(
             context: DiagnosticWireContext(installationID: UUID(), sessionID: UUID(),
-                                           appVersion: "1.0", buildNumber: "1"),
+                                           appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0",
+                                           buildNumber: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"),
             policy: DiagnosticRetentionPolicy(maximumEventCount: 24, maximumEncodedByteCount: 65_536),
             persistence: .init(load: { nil }, save: { _ in }, clear: {}),
             uploader: .init(upload: { _ in }), now: { Date() })
@@ -109,8 +110,11 @@ final class DeviceLabController {
 
 
     func pair() {
-        guard view?.phase == .unpaired, let client, tunnel.status == .connected,
-              UIApplication.shared.applicationState == .active else { return }
+        guard view?.phase == .unpaired, UIApplication.shared.applicationState == .active else { return }
+        guard let client, tunnel.status == .connected else {
+            end(.failed, "本机隧道已断开，未开始配对。请重新启用隧道。")
+            return
+        }
         let id = generation
         set(.pairing, "请在这台手机的“设置 → 隐私与安全性 → 开发者模式”中选择 OpenPocket。")
         limit(90, "配对未完成，请回到应用重试。")
@@ -146,8 +150,11 @@ final class DeviceLabController {
     }
 
     func connect() {
-        guard view?.phase == .paired, let client, let target,
-              UIApplication.shared.applicationState == .active else { return }
+        guard view?.phase == .paired, UIApplication.shared.applicationState == .active else { return }
+        guard let client, let target, tunnel.status == .connected else {
+            end(.failed, "本机隧道或配对不可用，未连接画面。请重新启用隧道。")
+            return
+        }
         let id = generation
         set(.starting, "仅等待已配对的本机。画面不存盘、不发送给模型。")
         limit(35, "未收到本机画面或输入未就绪。请检查开发者服务、Wi-Fi 与系统版本。")
@@ -240,7 +247,16 @@ final class DeviceLabController {
             if CalculatorAgent.verified(snapshot) {
                 self.end(.verified, "画面已核对 0 → 7 → 77。请在系统计算器再次核实。")
             } else {
-                self.end(.failed, "未完成读数核验。已接收 \(snapshot.acceptedTapCount) 次点按请求，不会自动重试。")
+                let reason: String
+                switch snapshot.stopReason {
+                case "deliveryUncertainNoRetry": reason = "点按送达状态不明，请在计算器核对。"
+                case "agentFailed": reason = "计算器画面、键盘布局或读数未通过校验。"
+                case "freshFrameTimedOut", "staleDecision", "decisionTimedOut", "runTimedOut":
+                    reason = "没能在限时内用新画面核对结果。"
+                case "inputContextChanged", "screenDimensionsChanged": reason = "输入状态或画面尺寸变化，已停止。"
+                default: reason = "未完成读数核验。"
+                }
+                self.end(.failed, "\(reason)已接收 \(snapshot.acceptedTapCount) 次点按请求，不会自动重试。")
             }
         }
         set(.armed, "请立即通过应用切换器切到已清零的计算器。4 秒后开始识别。")
