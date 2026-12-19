@@ -93,8 +93,14 @@ public final class MainActivity extends Activity {
         icon.setImageResource(R.drawable.pocket);
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         header.addView(icon, new LinearLayout.LayoutParams(ui.dp(42),ui.dp(42)));
-        ui.flex(header,ui.label("OpenPocket",24,INK,true),1);
-        header.addView(ui.button("手记",WHITE,INK,this::notes));
+        ui.flex(header,ui.label("OpenPocket",21,INK,true),1);
+        Button skills=ui.button("技能",PALE,TEAL,
+                () -> SkillDialog.show(this,goal.getText().toString(),this::useSample));
+        header.addView(skills,new LinearLayout.LayoutParams(ui.dp(54),-2));
+        Button notes=ui.button("手记",WHITE,INK,this::notes);
+        LinearLayout.LayoutParams buttonParams=new LinearLayout.LayoutParams(ui.dp(54),-2);
+        buttonParams.leftMargin=ui.dp(6);
+        header.addView(notes,buttonParams);
 
         ui.line(body,"今天想做什么？",27,INK,true,24);
         ui.line(body,"在本机启动任务，随时可以停止。",14,GRAY,false,4);
