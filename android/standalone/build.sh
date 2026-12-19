@@ -23,12 +23,18 @@ if [[ "$apk" == OpenPocket ]]; then
   cp -R src/main/res/. "$work/res/"
   cp ../../frontend/public/openpocket-logo.png "$work/res/drawable-nodpi/pocket.png"
 fi
+extra=()
+if [[ "$apk" == TestLab ]]; then
+  extra=(src/main/java/ai/openpocket/standalone/{ModelClient,ModelConfig,Suggestion,Screen,Commands,Safety,Arithmetic}.java
+         tests/lab/java/ai/openpocket/standalone/ModelContractTest.java)
+fi
 "$bt/aapt2" compile --dir "$work/res" -o "$work/res.zip"
 "$bt/aapt2" link --manifest "$source_dir/AndroidManifest.xml" -I "$jar" -o "$work/base.apk" \
   --java "$work/gen" --auto-add-overlay "$work/res.zip"
 javac --release 11 -encoding UTF-8 -classpath "$jar" -d "$work/classes" \
-  "$java_dir/$pkg"/*.java "$work/gen/$pkg/R.java"
-"$bt/d8" --output "$work/dex" --lib "$jar" --min-api 30 "$work/classes/$pkg"/*.class
+  "$java_dir/$pkg"/*.java "$work/gen/$pkg/R.java" ${extra[@]+"${extra[@]}"}
+jar cf "$work/classes.jar" -C "$work/classes" .
+"$bt/d8" --output "$work/dex" --lib "$jar" --min-api 30 "$work/classes.jar"
 zip -q -j "$work/base.apk" "$work/dex/classes.dex"
 "$bt/zipalign" -f 4 "$work/base.apk" "$work/aligned.apk"
 ks=.test-signing/standalone.p12

@@ -8,6 +8,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import ai.openpocket.standalone.ModelContractTest;
 
 /** Emulator-only foreground target. No permissions, IPC hooks, persistent state or network. */
 public final class LabActivity extends Activity {
@@ -23,6 +24,14 @@ public final class LabActivity extends Activity {
         title.setText("OpenPocket • device test");
         title.setTextSize(24);
         column.addView(title);
+        TextView protocol=new TextView(this);
+        try {
+            ModelContractTest.run();
+            protocol.setText("Protocol PASS");
+        } catch (Exception | AssertionError invalid) {
+            protocol.setText("Protocol FAIL");
+        }
+        column.addView(protocol);
         EditText field = new EditText(this);
         field.setHint("Sample");
         field.setInputType(InputType.TYPE_CLASS_TEXT);
