@@ -1,8 +1,11 @@
+import AVFAudio
 import SwiftUI
 
 struct TaskView: View {
     @Environment(TaskSession.self) private var session
     @Environment(ModelSettings.self) private var settings
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var dictation = Dictation()
     @State private var input = ""
     @State private var showSettings = false
     @FocusState private var typing: Bool
@@ -31,6 +34,15 @@ struct TaskView: View {
             .onChange(of: session.phase) { _, phase in
                 if phase == .planning { reader.scrollTo("top", anchor: .top) }
             }
+            .onDisappear { dictation.cancel() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background || (phase == .inactive && dictation.phase == .listening) {
+                    dictation.cancel()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
+                if dictation.active { dictation.cancel("听写已中断，请核对文字。") }
+            }
             .sheet(isPresented: $showSettings) { SettingsView() }
         }
     }
@@ -56,7 +68,7 @@ struct TaskView: View {
                     .background(Color(uiColor: .secondarySystemGroupedBackground), in: Circle())
             }
             .buttonStyle(.plain)
-            .disabled(session.busy)
+            .disabled(session.busy || dictation.active)
             .accessibilityLabel("设置与隐私")
             .accessibilityIdentifier("settings.open")
         }
@@ -69,7 +81,7 @@ struct TaskView: View {
                       systemImage: "lock.shield.fill")
                     .font(.subheadline.weight(.medium)).foregroundStyle(Palette.mint)
                 Spacer()
-                if !input.isEmpty && !session.busy {
+                if !input.isEmpty && !session.busy && !dictation.active {
                     Button {
                         input = ""
                         typing = false
@@ -95,15 +107,22 @@ struct TaskView: View {
             .tint(Palette.mint)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
-            .disabled(session.busy)
+            .disabled(session.busy || dictation.active)
             .accessibilityIdentifier("task.input")
 
+            if let feedback = dictation.feedback {
+                Text(feedback)
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.orange)
+                    .accessibilityIdentifier("task.voice.status")
+            }
             HStack {
-                Text(input.count > 2000 ? "最多输入 2,000 字" : "多步用分号隔开")
+                if !session.busy { voice }
+                Text(input.count > 2000 ? "最多 2,000 字" : "多步用分号隔开")
                     .font(.footnote)
                     .foregroundStyle(input.count > 2000 ? Palette.orange : .white.opacity(0.75))
                 Spacer(minLength: 4)
-                control
+                if !dictation.active { control }
             }
         }
         .padding(20)
@@ -114,6 +133,35 @@ struct TaskView: View {
             ),
             in: .rect(cornerRadius: 26)
         )
+    }
+
+    private var voice: some View {
+        Button {
+            typing = false
+            if dictation.active {
+                dictation.finish()
+            } else {
+                session.clear()
+                let prefix = input.isEmpty || input.hasSuffix(" ") ? input : input + " "
+                dictation.begin { text in input = prefix + text }
+            }
+        } label: {
+            if dictation.active {
+                Label(dictation.phase == .listening ? "结束听写" : "取消", systemImage: "stop.fill")
+                    .font(.subheadline.bold())
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 46)
+                    .foregroundStyle(Palette.ink)
+                    .background(Palette.orange, in: Capsule())
+            } else {
+                Image(systemName: "mic.fill").font(.title3)
+                    .foregroundStyle(.white)
+                    .frame(width: 46, height: 46)
+                    .background(.white.opacity(0.14), in: Circle())
+                    .accessibilityLabel("本机语音输入")
+            }
+        }
+        .accessibilityIdentifier("task.voice")
     }
 
     @ViewBuilder private var control: some View {
@@ -131,6 +179,7 @@ struct TaskView: View {
             let valid = !PocketPlanner.trim(input).isEmpty && input.count <= 2_000
             Button {
                 typing = false
+                dictation.cancel()
                 session.start(input, model: settings.model)
             } label: {
                 Label("运行", systemImage: "play.fill")
@@ -153,6 +202,7 @@ struct TaskView: View {
                 ForEach(Array(Example.all.enumerated()), id: \.element.id) { index, example in
                     if index != 0 { Divider().padding(.leading, 62) }
                     Button {
+                        dictation.cancel()
                         input = example.prompt
                         typing = false
                         withAnimation { reader.scrollTo("top", anchor: .top) }
@@ -174,6 +224,7 @@ struct TaskView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(dictation.active)
                     .accessibilityHint("填入输入框，不立即运行")
                     .accessibilityIdentifier("sample." + example.id)
                 }
