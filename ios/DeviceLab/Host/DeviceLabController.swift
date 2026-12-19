@@ -159,7 +159,7 @@ final class DeviceLabController {
             return
         }
         let id = generation
-        set(.starting, "仅等待已配对的本机。画面不存盘、不发送给模型。")
+        set(.starting, "等待本机画面和输入服务。此时不存图，也不向模型发送画面。")
         limit(35, "未收到本机画面或输入未就绪。请检查开发者服务、Wi-Fi 与系统版本。")
         operation = Task { [weak self] in
             guard let self else { return }
@@ -240,7 +240,8 @@ final class DeviceLabController {
 
     private var fresh: Bool {
         guard let lastFrame else { return false }
-        return (0...2).contains(Date().timeIntervalSince(lastFrame))
+        let maxAge = view?.visualMode == true ? LiveFrameGate.maximumAge : 2
+        return (0...maxAge).contains(Date().timeIntervalSince(lastFrame))
     }
 
     func arm(visualKey: String? = nil) {
