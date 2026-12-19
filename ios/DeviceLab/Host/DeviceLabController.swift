@@ -34,6 +34,7 @@ final class DeviceLabController {
     private var inputReady = false
     private var lastFrame: Date?
     private var background = false
+    private var armDeadline: ContinuousClock.Instant?
 
     init(model: DeviceLabModel) { view = model }
 
@@ -264,6 +265,7 @@ final class DeviceLabController {
                 self.end(.failed, "\(reason)已接收 \(snapshot.acceptedTapCount) 次点按请求，不会自动重试。")
             }
         }
+        armDeadline = .now.advanced(by: .seconds(15))
         set(.armed, "请立即通过应用切换器切到已清零的计算器。4 秒后开始识别。")
         limit(15, "未及时切换到计算器。")
     }
@@ -289,6 +291,12 @@ final class DeviceLabController {
                 acquireLease()
                 showCodeIfNeeded()
             } else if view?.phase == .armed, let runtime, inputReady, fresh, tunnel.status == .connected {
+                // Task.sleep may be resumed late while the main actor is busy.
+                guard let deadline = armDeadline, ContinuousClock.now < deadline else {
+                    end(.failed, "授权已过期，未启动。请重新确认。")
+                    return
+                }
+                armDeadline = nil
                 acquireLease()
                 guard lease != .invalid else { return }
                 set(.running, "正在本机核对计算器。")
@@ -353,6 +361,7 @@ final class DeviceLabController {
     }
 
     private func end(_ final: DeviceLabModel.Phase, _ message: String) {
+        armDeadline = nil
         generation = UUID()
         let opened = session
         set(.stopping, "正在断开本机连接…")
