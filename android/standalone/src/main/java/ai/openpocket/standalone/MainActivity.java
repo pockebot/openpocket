@@ -56,6 +56,234 @@ public final class MainActivity extends Activity {
     private String seenStatus="";
     private Workspace workspace;
     private AlertDialog recovery;
+    private Button planner,autoRun,speakRun;
+    private TextView modeHint;
+    private boolean signingIn, subscription, runSpeech;
+    private String selectedModel="",gateway="",gatewayKey="";
+    private CloudPlanner pendingPlan;
+    private long requestId;
+
+    private void choosePlanner() {
+        if (signingIn) { ChatLogin.cancel(); return; }
+        if (pendingPlan!=null) return;
+        String[] options={"本机规则 · 不联网","使用 ChatGPT 登录","选择 ChatGPT 套餐模型","配置兼容 API","管理 ChatGPT 用量","退出 ChatGPT"};
+        new AlertDialog.Builder(this).setTitle("自动任务的规划方式")
+                .setItems(options,(d,n) -> {
+                    switch (n) {
+                        case 0: selectPlanner("",false,"",""); break;
+                        case 1: login(); break;
+                        case 2: chooseModels(); break;
+                        case 3: apiDialog(); break;
+                        case 4:
+                            try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://chatgpt.com/settings/usage"))); }
+                            catch (RuntimeException e) { show("请在 ChatGPT 设置查看用量。"); }
+                            break;
+                        case 5:
+                            selectPlanner("",false,"","");
+                            planner.setEnabled(false);
+                            new Thread(() -> {
+                                boolean ok=false;
+                                try { ok=ChatSession.signOut(this); } catch (Exception ignored) {}
+                                final boolean revoked=ok;
+                                runOnUiThread(() -> {
+                                    planner.setEnabled(true);
+                                    report("退出 ChatGPT",revoked?"会话已退出。":"未确认完整撤销，请在 ChatGPT 设置中断开授权。");
+                                });
+                            },"OpenPocket-signout").start();
+                            break;
+                    }
+                }).setNegativeButton("取消",null).show();
+    }
+
+    private void report(String heading,String message) {
+        state.setText(heading);
+        activity.setText(message);
+        scroll.post(() -> scroll.scrollTo(0,0));
+    }
+
+    private void selectPlanner(String model,boolean plan,String endpoint,String apiKey) {
+        gatewayKey=apiKey; gateway=endpoint; subscription=plan; selectedModel=model;
+        planner.setText(model.isEmpty()?"本机规则  ·  选择模型或登录":(plan?"ChatGPT 套餐 · ":"API · ")+model);
+        modeHint.setText(model.isEmpty()?"本机执行 · 仅 Google 计算器和 Pocket Lab，可随时停止。"
+            :"执行会发送本次任务文字给 "+(plan?"OpenAI，使用 ChatGPT 套餐。":"指定 API，可能收费。")
+            +"不发送屏幕或历史。可在规划方式中管理用量。");
+        report("已选择规划方式",model.isEmpty()?"不调用模型。":"每次启动只请求一次计划，手机本地执行并核验。");
+    }
+
+    private void login() {
+        signingIn=true;
+        planner.setText("取消 ChatGPT 登录");
+        report("等待浏览器授权","请本人完成登录并允许使用套餐，再回到 OpenPocket。");
+        ChatLogin.signIn(this,status -> {
+            signingIn=false;
+            planner.setText("本机规则  ·  选择模型或登录");
+            selectPlanner("",false,"","");
+            report("ChatGPT",status);
+            if (!"已连接 ChatGPT。".equals(status)) return;
+            if (!getPreferences(MODE_PRIVATE).getBoolean("planWelcome",false)) {
+                new AlertDialog.Builder(this).setTitle("正在使用 ChatGPT 套餐")
+                    .setMessage("选择套餐模型后，符合条件的请求将使用你的套餐额度或可用积分。可在 ChatGPT 设置中管理用量。")
+                    .setPositiveButton("知道了",(d,w) -> {
+                        getPreferences(MODE_PRIVATE).edit().putBoolean("planWelcome",true).apply();
+                        chooseModels();
+                    }).show();
+            } else chooseModels();
+        });
+    }
+
+    private void chooseModels() {
+        planner.setEnabled(false);
+        report("正在读取套餐模型","只显示此账户返回的可选模型。");
+        new Thread(() -> {
+            try {
+                java.util.LinkedHashMap<String,String> models=ChatSession.models(this);
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    planner.setEnabled(true);
+                    String[] slugs=models.keySet().toArray(new String[0]);
+                    new AlertDialog.Builder(this).setTitle("使用 ChatGPT 套餐")
+                        .setItems(models.values().toArray(new String[0]),(d,i) -> selectPlanner(slugs[i],true,"",""))
+                        .setNegativeButton("取消",null).show();
+                });
+            } catch (Exception failed) {
+                runOnUiThread(() -> {
+                    planner.setEnabled(true);
+                    report("没有可用模型","请检查网络、授权与套餐资格，或重新使用 ChatGPT 登录。");
+                });
+            }
+        },"OpenPocket-catalog").start();
+    }
+
+    private void apiDialog() {
+        LinearLayout form=ui.stack(false);
+        form.setPadding(ui.dp(18),ui.dp(10),ui.dp(18),ui.dp(10));
+        ui.line(form,"兼容 Chat Completions。每次自动任务只提交目标文字。建议使用短期网关令牌，不保存密钥。",14,GRAY,false,0);
+        EditText url=ui.add(form,ui.field("https://服务地址/v1"),10);
+        EditText model=ui.add(form,ui.field("模型标识"),6);
+        EditText key=ui.add(form,ui.field("临时令牌"),6);
+        key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        key.setSaveEnabled(false);
+        for (EditText item:new EditText[]{url,model,key}) item.setSingleLine();
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("配置自动规划")
+                .setView(form).setNegativeButton("取消",null).setPositiveButton("使用 API",null).create();
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.setOnDismissListener(d -> key.setText(""));
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                ModelConfig checked=new ModelConfig(url.getText().toString().trim(),model.getText().toString().trim(),
+                        key.getText().toString().trim(),"test");
+                selectPlanner(checked.model,false,checked.endpoint.toString(),checked.key);
+                dialog.dismiss();
+            } catch (IllegalArgumentException e) { key.setError(e.getMessage()); }
+        });
+    }
+
+    private void cancelPlan() {
+        if (pendingPlan==null) return;
+        ++requestId;
+        pendingPlan.cancel();
+        busy(null);
+        report("规划已停止","不会执行迟到的建议。");
+    }
+
+    private void busy(CloudPlanner inFlight) {
+        pendingPlan=inFlight;
+        autoRun.setText(inFlight==null?"自动执行":"停止规划");
+        planner.setEnabled(inFlight==null);
+        speakRun.setEnabled(inFlight==null);
+        goal.setEnabled(inFlight==null);
+    }
+
+    private void autoRun() {
+        if (pendingPlan!=null) { cancelPlan(); return; }
+        if (signingIn || !planner.isEnabled()) { show("请先完成账户操作"); return; }
+        if (TaskService.current()==null) { explainAccess(); return; }
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(goal.getWindowToken(),0);
+        body.requestFocus();
+        String text=goal.getText().toString().trim();
+        final GoalPlan constraint;
+        try {
+            constraint=GoalPlan.parse(text);
+            resolveGoal(constraint);
+        } catch (IllegalArgumentException e) { report("未执行",e.getMessage()); return; }
+        if (selectedModel.isEmpty()) { executeGoal(constraint,"本机规则"); return; }
+        String model=selectedModel, endpoint=gateway, key=gatewayKey;
+        boolean plan=subscription;
+        CloudPlanner client=new CloudPlanner();
+        final long id=++requestId;
+        busy(client);
+        report("正在规划 · "+model,"只发送本次指令，计划通过核验后自动执行。");
+        handler.postDelayed(() -> { if (requestId==id && pendingPlan==client) cancelPlan(); },45000);
+        new Thread(() -> {
+            try {
+                ModelConfig cfg=new ModelConfig(plan?"https://api.openai.com/v1":endpoint,model,
+                        plan?ChatSession.access(this):key,text);
+                String response=client.request(cfg,plan);
+                GoalPlan generated=validatedPlan(constraint,response);
+                runOnUiThread(() -> {
+                    if (requestId!=id || pendingPlan!=client) return;
+                    busy(null);
+                    if (!hasWindowFocus() || !goal.getText().toString().trim().equals(text)) {
+                        report("已停止","任务或窗口发生变化。"); return;
+                    }
+                    executeGoal(generated,model);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (requestId!=id || pendingPlan!=client) return;
+                    busy(null);
+                    report("模型规划未通过","检查网络、用量和授权；若模型返回的目标或算式与指令不符，也会拒绝。未降级执行。");
+                });
+            }
+        },"OpenPocket-plan").start();
+    }
+
+    private GoalPlan validatedPlan(GoalPlan expected,String raw) throws Exception {
+        org.json.JSONObject json=new org.json.JSONObject(raw);
+        String app=json.getString("app");
+        GoalPlan result;
+        if (expected.math && "calculator".equals(app)) result=GoalPlan.parse(json.getString("expression"));
+        else if (!expected.math && "lab".equals(app)) result=GoalPlan.parse("输入「"+json.getString("text")+"」；点击 Mark；检查 Marked");
+        else throw new IllegalArgumentException();
+        if (result.math!=expected.math || result.plan.steps.size()!=expected.plan.steps.size()) throw new IllegalArgumentException();
+        for (int i=0;i<result.plan.steps.size();i++)
+            if (!expected.allows(result.plan.steps.get(i),i)) throw new IllegalArgumentException();
+        return result;
+    }
+
+    private Targets.Target resolveGoal(GoalPlan task) {
+        Targets.Target app;
+        if (task.math) {
+            app=uniqueSystemCalculator();
+            if (!app.pkg.equals("com.google.android.calculator")) throw new IllegalArgumentException("自动模式需要 Google 计算器。");
+        } else {
+            if (!labInstalled()) throw new IllegalArgumentException("未安装已验证签名的 Pocket Lab。");
+            app=new Targets.Target("Pocket Lab",getPackageName()+".lab");
+        }
+        if (target!=null && !app.pkg.equals(target.pkg)) throw new IllegalArgumentException("目标和所选应用不符，请先清除目标。");
+        return app;
+    }
+
+    private void executeGoal(GoalPlan task,String source) {
+        TaskService service=TaskService.current();
+        if (service==null || isFinishing() || isDestroyed()) { report("任务未启动","连接已断开。"); return; }
+        boolean armed=false;
+        try {
+            Targets.Target app=resolveGoal(task);
+            Intent launch=getPackageManager().getLaunchIntentForPackage(app.pkg);
+            if (launch==null || launch.getComponent()==null || !app.pkg.equals(launch.getComponent().getPackageName()))
+                throw new IllegalArgumentException("应用不可用");
+            service.startAuto(task,app.pkg,app.name);
+            armed=true;
+            seenStatus="";
+            report("自动执行 · "+source,app.name+" · "+task.plan.steps.size()+" 步");
+            startActivity(launch);
+        } catch (RuntimeException rejected) {
+            if (armed) service.cancel("未能启动目标");
+            report("未执行","请确认目标、无障碍服务和当前任务状态。");
+        }
+    }
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -117,6 +345,7 @@ public final class MainActivity extends Activity {
     };
 
     @Override protected void onPause() {
+        cancelPlan();
         handler.removeCallbacks(refreshConnection);
         super.onPause();
     }
@@ -128,6 +357,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (signingIn) ChatLogin.cancel();
         workspace.dismissReview();
         if (recovery!=null) recovery.dismiss();
         super.onDestroy();
@@ -148,25 +378,32 @@ public final class MainActivity extends Activity {
         buttonParams.leftMargin=ui.dp(6);
         header.addView(notes,buttonParams);
 
-        ui.line(body,"操作其他应用",27,INK,true,18);
-        ui.line(body,"只操作指定的前台应用，逐步批准，随时可停。",14,GRAY,false,4);
-        access=ui.add(body,ui.button("无障碍服务",PEACH,ORANGE,this::explainAccess),12);
+        ui.line(body,"说一句，交给手机",25,INK,true,14);
+        access=ui.add(body,ui.button("无障碍服务",PEACH,ORANGE,this::explainAccess),8);
         access.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        LinearLayout examples=ui.add(body,ui.stack(true),10);
-        ui.flex(examples,ui.button("系统计算器 · 7 + 8",TEAL,WHITE,this::systemCalculator),1);
-        labExample=ui.button("跨应用测试  ·  Pocket Lab",PALE,TEAL,this::labTask);
-        labExample.setTextSize(13);
-        labExample.setVisibility(View.GONE);
-        ui.flex(examples,labExample,1);
-        LinearLayout card = ui.card(body,WHITE);
-        targetButton = ui.add(card,ui.button("1   选择要操作的应用",PALE,TEAL,this::pickTarget),0);
-        ui.line(card,"2   输入动作，或点下方快捷项",15,INK,true,14);
-        goal = ui.add(card,ui.field("例如：点击 计时器；向下浏览"),8);
+        LinearLayout taskCard=ui.card(body,WHITE);
+        planner=ui.add(taskCard,ui.button("本机规则  ·  选择模型或登录",PALE,TEAL,this::choosePlanner),0);
+        goal=ui.add(taskCard,ui.field("输入任务，或用语音说出目标"),10);
         goal.setMinLines(2);
         goal.setMaxLines(4);
         goal.setFilters(new InputFilter[]{new InputFilter.LengthFilter(240)});
         goal.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE |
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        LinearLayout run=ui.add(taskCard,ui.stack(true),8);
+        speakRun=ui.button("说话执行",PALE,TEAL,() -> speech(true));
+        autoRun=ui.button("自动执行",TEAL,WHITE,this::autoRun);
+        ui.flex(run,speakRun,1);
+        ui.flex(run,autoRun,1);
+        modeHint=ui.line(taskCard,"本机执行 · 只操作 Google 计算器或 Pocket Lab。无需逐步批准，随时可停。",13,GRAY,false,8);
+        state=ui.line(body,"等待任务",15,TEAL,true,12);
+        state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        activity=ui.line(body,"可说「用计算器算一下」加上你的算式。请先保证算式为空。",14,GRAY,false,4);
+        activity.setTextIsSelectable(true);
+        ui.line(body,"逐步审批模式",19,INK,true,20);
+        LinearLayout card=ui.card(body,WHITE);
+        targetButton=ui.add(card,ui.button("1   选择要操作的应用",PALE,TEAL,this::pickTarget),0);
+        labExample=ui.add(card,ui.button("跨应用测试  ·  Pocket Lab",PALE,TEAL,this::labTask),6);
+        labExample.setVisibility(View.GONE);
         LinearLayout quick=ui.add(card,ui.stack(true),8);
         ui.flex(quick,ui.button("点击控件",PAPER,INK,() -> shortcut("点击")),1);
         ui.flex(quick,ui.button("输入文字",PAPER,INK,() -> shortcut("输入")),1);
@@ -180,10 +417,6 @@ public final class MainActivity extends Activity {
             @Override public void onTextChanged(CharSequence s,int start,int before,int count) {}
             @Override public void afterTextChanged(Editable s) { updatePreviewTitle(); }
         });
-        state = ui.line(body,"试试点击一个按钮",15,TEAL,true,16);
-        state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        activity = ui.line(body,"先选应用，点「点击控件」，填入该应用中可见的按钮名称。只打开应用可直接输入「打开 应用名」。",14,GRAY,false,6);
-        activity.setTextIsSelectable(true);
         LinearLayout provider=ui.card(body,WHITE);
         ui.line(provider,"模型规划  ·  可选",17,INK,true,0);
         ui.line(provider,"先选择目标、在上方输入任务。使用你自己的兼容接口，每轮发送前可检查内容，模型建议也需单独批准。",14,GRAY,false,8);
@@ -284,37 +517,6 @@ public final class MainActivity extends Activity {
         return found;
     }
 
-    private void calculatorUnavailable(String reason) {
-        new AlertDialog.Builder(this).setTitle("系统计算器任务未执行")
-                .setMessage(reason+"不会改用内置计算器。")
-                .setNegativeButton("关闭",null).show();
-    }
-
-    // One-shot external plan, independent of the editable draft and its selected target.
-    private void systemCalculator() {
-        final Targets.Target app;
-        try { app=uniqueSystemCalculator(); }
-        catch (IllegalArgumentException unavailable) { calculatorUnavailable(unavailable.getMessage()); return; }
-        Commands.Plan plan=Commands.parse("打开 "+app.pkg+"；计算 7+8");
-        boolean connected=TaskService.current()!=null;
-        String message=app.title()+"\n\n依次点按 7 → + → 8 → =，然后核对结果。每步都需你批准。"
-                +"\n\n请先手动关闭历史面板，确保当前算式为空。任务不会打开或清除历史记录。";
-        if (!connected) message+="\n\n无障碍未连接。开启后请返回，再点一次「系统计算器」。";
-        AlertDialog review=new AlertDialog.Builder(this).setTitle("系统计算器 · 7 + 8")
-                .setMessage(message).setNegativeButton("取消",null)
-                .setPositiveButton(connected?"打开并预览":"查看开启步骤",(d,w) -> {
-                    if (!connected) { explainAccess(); return; }
-                    try {
-                        Targets.Target current=uniqueSystemCalculator();
-                        if (!app.pkg.equals(current.pkg) || !app.name.equals(current.name)) {
-                            calculatorUnavailable("目标已变化，请重新核对。");
-                            return;
-                        }
-                        launch(plan,null,current);
-                    } catch (IllegalArgumentException unavailable) { calculatorUnavailable(unavailable.getMessage()); }
-                }).show();
-        review.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
-    }
 
     private boolean labInstalled() {
         String lab=getPackageName()+".lab";
@@ -474,12 +676,15 @@ public final class MainActivity extends Activity {
                 }).show();
     }
 
-    private void speech() {
+    private void speech() { speech(false); }
+
+    private void speech(boolean automatic) {
+        runSpeech=automatic;
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE,Locale.getDefault().toLanguageTag())
                 .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true)
-                .putExtra(RecognizerIntent.EXTRA_PROMPT,"说出任务，识别后仍需你确认");
+                .putExtra(RecognizerIntent.EXTRA_PROMPT,automatic?"说出计算或 Pocket Lab 任务，识别后自动执行":"说出任务，识别后仍需你确认");
         try {
             startActivityForResult(intent,SPEECH);
         } catch (ActivityNotFoundException | SecurityException unavailable) {
@@ -491,7 +696,21 @@ public final class MainActivity extends Activity {
         super.onActivityResult(code,result,data);
         if (code != SPEECH || result != RESULT_OK || data == null) return;
         ArrayList<String> choices = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-        if (choices != null && !choices.isEmpty()) goal.setText(choices.get(0));
+        if (choices != null && !choices.isEmpty()) {
+            String transcript=choices.get(0);
+            goal.setText(transcript);
+            if (runSpeech && transcript.length()<=120) {
+                handler.post(() -> {
+                    if (!isDestroyed() && !isFinishing() && isResumedForVoice()
+                            && transcript.equals(goal.getText().toString())) autoRun();
+                });
+            }
+        }
+        runSpeech=false;
+    }
+
+    private boolean isResumedForVoice() {
+        return getWindow().getDecorView().getWindowVisibility()==View.VISIBLE;
     }
 
     private void preview() {
