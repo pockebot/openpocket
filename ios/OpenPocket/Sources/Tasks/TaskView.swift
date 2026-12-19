@@ -18,6 +18,9 @@ struct TaskView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     header.id("top")
+                    if let draft = IntentInbox.shared.draft {
+                        shortcutDraft(draft)
+                    }
                     composer
                     if session.phase == .idle {
                         assistantTools
@@ -35,6 +38,9 @@ struct TaskView: View {
                 if id != nil { reader.scrollTo("top", anchor: .top) }
             }
             .onChange(of: input) { _, _ in session.clear() }
+            .onChange(of: IntentInbox.shared.draft) { _, draft in
+                if draft != nil { reader.scrollTo("top", anchor: .top) }
+            }
             .onChange(of: session.phase) { _, phase in
                 if phase == .planning { reader.scrollTo("top", anchor: .top) }
             }
@@ -52,6 +58,28 @@ struct TaskView: View {
                 ScreenAssistantView().environment(workspace)
             }
         }
+    }
+
+    private func shortcutDraft(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("来自快捷指令 · 尚未执行", systemImage: "square.and.arrow.down")
+                .font(.headline)
+            Text(verbatim: text).font(.callout)
+            HStack {
+                Button(input.isEmpty ? "填入指令" : "替换当前输入") {
+                    guard IntentInbox.shared.draft == text else { return }
+                    input = text
+                    IntentInbox.shared.draft = nil
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(session.busy || dictation.active)
+                Button("忽略") { IntentInbox.shared.draft = nil }
+                    .buttonStyle(.bordered)
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
     }
 
     private var header: some View {

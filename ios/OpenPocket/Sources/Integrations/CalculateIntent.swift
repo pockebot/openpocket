@@ -24,6 +24,12 @@ struct OpenPocketCalculateIntent: AppIntent {
 struct OpenPocketShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
+            intent: DraftIntent(),
+            phrases: ["让 \(.applicationName) 准备任务", "Plan a task with \(.applicationName)"],
+            shortTitle: "准备任务",
+            systemImageName: "list.bullet.clipboard"
+        )
+        AppShortcut(
             intent: OpenPocketCalculateIntent(),
             phrases: ["用 \(.applicationName) 计算", "Calculate with \(.applicationName)"],
             shortTitle: "本地计算",
