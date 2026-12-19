@@ -93,13 +93,26 @@ await launch();
 input("swipe",450,400,450,1600,350);
 await sleep(500);
 const home=dump(app);
-for (const control of ["操作其他应用","点击控件","输入文字","向下浏览","预览跨应用任务","跨应用测试  ·  Pocket Lab"]) {
+for (const control of ["操作其他应用","系统计算器 · 7 + 8","点击控件","输入文字","向下浏览","预览跨应用任务","跨应用测试  ·  Pocket Lab"]) {
   point(home,control);
 }
 // uiautomator temporarily unbinds other services. Check the live binding
 // separately rather than reading the transient UI status inside a dump.
 assert.ok(shell("dumpsys","accessibility").includes("Bound services:{Service[label=OpenPocket,"));
-const demo=await findLocalTool("内置计算器  ·  (12+3) × 4");
+// Inspect the one-shot preview only. The fixture must never launch a system app.
+tap(app,point(home,"系统计算器 · 7 + 8"));
+await sleep(450);
+const calcPreview=dump(app);
+if (calcPreview.some(n=>n.text==="系统计算器任务未执行")) {
+  contains(calcPreview,"不会改用内置计算器");
+  tap(app,point(calcPreview,"关闭"));
+} else {
+  contains(calcPreview,"7 → + → 8 → =");
+  point(calcPreview,"打开并预览");
+  tap(app,point(calcPreview,"取消"));
+}
+await sleep(400);
+const demo=await findLocalTool("仅本机演练  ·  (12+3) × 4");
 tap(app,demo);
 await sleep(400);
 const start=point(dump(app),"开始演练");
@@ -111,7 +124,7 @@ point(completed,"结果已核对");
 tap(app,point(completed,"完成"));
 await sleep(400);
 // The previous task can wrap differently. Resolve positions again after replacing it.
-tap(app,await findLocalTool("内置计算器  ·  (12+3) × 4"));
+tap(app,await findLocalTool("仅本机演练  ·  (12+3) × 4"));
 await sleep(450);
 tap(app,point(dump(app),"开始演练"));
 await sleep(680);
