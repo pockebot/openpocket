@@ -6,6 +6,8 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.provider.CalendarContract;
 import android.provider.Settings;
@@ -147,9 +149,15 @@ public final class MainActivity extends Activity {
         header.addView(notes,buttonParams);
 
         ui.line(body,"操作其他应用",27,INK,true,18);
-        ui.line(body,"仅操作你选的前台应用。每步由你批准，随时可停。",14,GRAY,false,4);
+        ui.line(body,"只操作指定的前台应用，逐步批准，随时可停。",14,GRAY,false,4);
         access=ui.add(body,ui.button("无障碍服务",PEACH,ORANGE,this::explainAccess),12);
         access.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        LinearLayout examples=ui.add(body,ui.stack(true),10);
+        ui.flex(examples,ui.button("系统计算器 · 7 + 8",TEAL,WHITE,this::systemCalculator),1);
+        labExample=ui.button("跨应用测试  ·  Pocket Lab",PALE,TEAL,this::labTask);
+        labExample.setTextSize(13);
+        labExample.setVisibility(View.GONE);
+        ui.flex(examples,labExample,1);
         LinearLayout card = ui.card(body,WHITE);
         targetButton = ui.add(card,ui.button("1   选择要操作的应用",PALE,TEAL,this::pickTarget),0);
         ui.line(card,"2   输入动作，或点下方快捷项",15,INK,true,14);
@@ -172,8 +180,6 @@ public final class MainActivity extends Activity {
             @Override public void onTextChanged(CharSequence s,int start,int before,int count) {}
             @Override public void afterTextChanged(Editable s) { updatePreviewTitle(); }
         });
-        labExample=ui.add(card,ui.button("跨应用测试  ·  Pocket Lab",PALE,TEAL,this::labTask),10);
-        labExample.setVisibility(View.GONE);
         state = ui.line(body,"试试点击一个按钮",15,TEAL,true,16);
         state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         activity = ui.line(body,"先选应用，点「点击控件」，填入该应用中可见的按钮名称。只打开应用可直接输入「打开 应用名」。",14,GRAY,false,6);
@@ -185,7 +191,7 @@ public final class MainActivity extends Activity {
         LinearLayout local=ui.card(body,WHITE);
         ui.line(local,"仅在 OpenPocket 内运行",17,INK,true,0);
         ui.line(local,"无需无障碍权限。笔记、待办和内置计算器不操作其他应用。",14,GRAY,false,5);
-        ui.add(local,ui.button("内置计算器  ·  (12+3) × 4",PAPER,INK,() -> {
+        ui.add(local,ui.button("仅本机演练  ·  (12+3) × 4",PAPER,INK,() -> {
             useSample("计算 (12+3)*4");
             preview();
         }),10);
@@ -196,9 +202,9 @@ public final class MainActivity extends Activity {
         LinearLayout handoffs=ui.card(body,WHITE);
         ui.line(handoffs,"交给系统打开",17,INK,true,0);
         ui.line(handoffs,"仅交接内容，请在目标应用自行完成。",14,GRAY,false,5);
-        LinearLayout examples = ui.add(handoffs,ui.stack(true),8);
-        ui.flex(examples,ui.button("地图搜索",PAPER,INK,() -> useSample("地图搜索 人民广场")),1);
-        ui.flex(examples,ui.button("日历草稿",PAPER,INK,() -> useSample("日历草稿 项目复盘")),1);
+        LinearLayout intents = ui.add(handoffs,ui.stack(true),8);
+        ui.flex(intents,ui.button("地图搜索",PAPER,INK,() -> useSample("地图搜索 人民广场")),1);
+        ui.flex(intents,ui.button("日历草稿",PAPER,INK,() -> useSample("日历草稿 项目复盘")),1);
         ui.line(body,"任务内容不会保存到日志。语音输入由系统识别服务处理。",12,GRAY,false,22);
     }
 
@@ -254,6 +260,60 @@ public final class MainActivity extends Activity {
                 entry.dismiss();
             } catch (IllegalArgumentException error) { value.setError(error.getMessage()); }
         });
+    }
+
+    private Targets.Target uniqueSystemCalculator() {
+        PackageManager pm=getPackageManager();
+        Targets.Target found=null;
+        try {
+            for (Targets.Target app:Targets.list(pm,getPackageName())) {
+                if (!Safety.calculator(app.pkg)) continue;
+                ApplicationInfo info=pm.getApplicationInfo(app.pkg,0);
+                if (!info.enabled || (info.flags & (ApplicationInfo.FLAG_SYSTEM
+                        | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))==0) continue;
+                Intent intent=pm.getLaunchIntentForPackage(app.pkg);
+                if (intent==null || intent.getComponent()==null
+                        || !app.pkg.equals(intent.getComponent().getPackageName())) continue;
+                if (found!=null) throw new IllegalArgumentException("发现多个受支持的系统计算器，无法唯一确定目标。");
+                found=app;
+            }
+        } catch (PackageManager.NameNotFoundException | SecurityException unavailable) {
+            throw new IllegalArgumentException("无法确认系统计算器的身份。");
+        }
+        if (found==null) throw new IllegalArgumentException("未找到受支持且可启动的系统计算器。");
+        return found;
+    }
+
+    private void calculatorUnavailable(String reason) {
+        new AlertDialog.Builder(this).setTitle("系统计算器任务未执行")
+                .setMessage(reason+"不会改用内置计算器。")
+                .setNegativeButton("关闭",null).show();
+    }
+
+    // One-shot external plan, independent of the editable draft and its selected target.
+    private void systemCalculator() {
+        final Targets.Target app;
+        try { app=uniqueSystemCalculator(); }
+        catch (IllegalArgumentException unavailable) { calculatorUnavailable(unavailable.getMessage()); return; }
+        Commands.Plan plan=Commands.parse("打开 "+app.pkg+"；计算 7+8");
+        boolean connected=TaskService.current()!=null;
+        String message=app.title()+"\n\n依次点按 7 → + → 8 → =，然后核对结果。每步都需你批准。"
+                +"\n\n请先手动关闭历史面板，确保当前算式为空。任务不会打开或清除历史记录。";
+        if (!connected) message+="\n\n无障碍未连接。开启后请返回，再点一次「系统计算器」。";
+        AlertDialog review=new AlertDialog.Builder(this).setTitle("系统计算器 · 7 + 8")
+                .setMessage(message).setNegativeButton("取消",null)
+                .setPositiveButton(connected?"打开并预览":"查看开启步骤",(d,w) -> {
+                    if (!connected) { explainAccess(); return; }
+                    try {
+                        Targets.Target current=uniqueSystemCalculator();
+                        if (!app.pkg.equals(current.pkg) || !app.name.equals(current.name)) {
+                            calculatorUnavailable("目标已变化，请重新核对。");
+                            return;
+                        }
+                        launch(plan,null,current);
+                    } catch (IllegalArgumentException unavailable) { calculatorUnavailable(unavailable.getMessage()); }
+                }).show();
+        review.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
     }
 
     private boolean labInstalled() {
