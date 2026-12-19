@@ -74,8 +74,7 @@ public enum PocketPlanner {
     }
 
     private static func localAction(_ s: String) throws -> PocketAction? {
-        if DeviceIntegration.supports(s) { return .device(s) }
-        if DeviceIntegration.isReserved(s) { throw PlanError.invalid }
+        // Explicit workspace prefixes make the remainder literal text, including “后提醒我”.
         if let text = try argument(s, ["记个笔记", "添加笔记", "新建笔记", "记笔记", "笔记", "记下", "note "]) {
             return .addNote(text)
         }
@@ -85,6 +84,8 @@ public enum PocketPlanner {
         if let text = try argument(s, ["搜索笔记", "查找笔记", "搜索", "查找", "search "]) {
             return .search(text)
         }
+        if DeviceIntegration.supports(s) { return .device(s) }
+        if DeviceIntegration.isReserved(s) { throw PlanError.invalid }
         if let expr = try argument(s, ["计算一下", "帮我计算", "计算", "算一下", "算算", "calculate ", "calc "]) {
             _ = try calculate(expr)
             return .calculate(expr)
