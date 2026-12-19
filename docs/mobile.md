@@ -1,18 +1,21 @@
 # OpenPocket Mobile · 双端独立测试版
 
-标准版入口：[iPhone](../ios/README.md) · [Android](../android/standalone/README.md) · [验收记录和未测项目](mobile-acceptance.md) · [iOS 27 实验验证（单独构建）](../ios/DeviceLab/README.md)。
+标准版入口：[iPhone](../ios/README.md) · [Android](../android/standalone/README.md) · [验收记录和未测项目](mobile-acceptance.md) · [版本沿革与接续点](mobile-history.md) · [iOS 27 实验验证（单独构建）](../ios/DeviceLab/README.md)。
 
 两端都是直接在手机上运行的原生程序，不用另开 Node 网关、ADB 服务、镜像、桌面代理或网页控制台。安装和开发自动化测试可能需要电脑。桌面版的 Telegram、WhatsApp、定时任务守护进程、Shell、脚本执行和任意技能代码没有移植进手机。这是有明确动作边界的移动客户端，不是全量桌面 runtime。
 
-## 先验收跨应用控制
+## 选择正确的测试包
+
+以下对应 2026-12-19 截至 `3a6ab39` 的交付记录，路径相对仓库根目录。`output/mobile/` 是本机归档，不随 Git 分发；从源码重新构建不等于取得当时验收的二进制。
 
 - **Android 0.3.0 (5)，Pixel 真机验收包**：使用 `output/mobile/OpenPocket-Android.apk`，最低 Android 11。按系统提示亲自开启无障碍，先清空 Google 计算器的当前算式并关闭历史面板。回到「说一句，交给手机」首页，保留本机规则，输入 `36+28`，点一次「自动执行」。Pixel 10 Pro / Android 16 上已完成 6 次点按，从最终结果栏读回 **64**，无需逐步批准、无需登录。旧版固定算式入口已撤下；其他任务可用下方「逐步审批模式」。见[操作说明与任务边界](../android/standalone/README.md)。
 - **Android 0.3.1 (6)，登录更新候选包**：`output/mobile/android/Build6/OpenPocket-Android.apk` 包含更新后的授权校验和授权码失效处理。仅通过离线构建、测试、API 静态检查与验签，未安装或实机验证。它与第 5 版同包名同签名，不能并列安装。**两个版本均未验证真实 ChatGPT 账户登录或在线模型推理。**
-- **iOS 未通过单包控制验收**。iPhone 上的 0.2.4 (6) 是[诊断构建](../ios/DeviceLab/OnPhone/README.md)，没有跨应用输入。0.3.0 (3) 主程序和隧道已编进一个未签名的 App，尚不可安装，只有[系统计算器两次点按实验](../ios/DeviceLab/README.md)。仍缺可用签名、真机画面可靠识别和真实点按证据。
+- **iOS 标准版 0.2.3 (2)**：`output/mobile/ios/OpenPocket-iOS.ipa`，曾在 iPhone 16 Pro / iOS 27.4 上通过九项冷启动自检。用于下方本地任务和系统交接，不会跨应用点按。
+- **iOS 未通过单包控制验收**。该 iPhone 后来装的是同标识 [0.2.4 (6) 诊断版](../ios/DeviceLab/OnPhone/README.md)：只测合成图，键盘识别未通过，系统模型不可用，不发送输入。另一个 [0.3.0 (3) 控制版](../ios/DeviceLab/README.md) 把主程序和隧道编进同一包，仅实现系统计算器两次点按实验，未签名、不可安装。后续按行重识别的源码改动未上手机。三者不能并装，请勿根据版本号大小判断能力。
 
 ## 独立的本地任务验收
 
-先用空白测试工作区，在两端粘贴同一句：
+先用空白测试工作区。Android 在「逐步审批模式」清除外部目标，使用「仅在 OpenPocket 内运行」的「逐步确认」，不要点首页「自动执行」。iPhone 使用标准版的本地任务入口。两端粘贴同一句：
 
 ```text
 记笔记 周五开会；添加待办 准备演示；计算 (12+3)*4；搜索 开会
@@ -37,7 +40,7 @@
 
 ```sh
 ./openpocket skills mobile "四步演练" "记笔记 周五开会；添加待办 准备演示；计算 (12+3)*4；搜索 开会"
-./openpocket skills mobile --from <skill-id>
+./openpocket skills mobile --from '<skill-id>'
 ```
 
 第二种方式从当前 `SkillLoader` 可见的 `SKILL.md` 获取显式 opt-in 的元数据，例如在已有 frontmatter 的 metadata 对象内加入 `"mobile":{"instruction":"计算 (12+3)*4"}`。不能靠把脚本正文压成一行移植桌面技能。只导出技能名称和这一行文本，服务配置、目标、批准记录均不随模板传递。生成的 JSON 也可以手工复制：
