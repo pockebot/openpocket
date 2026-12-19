@@ -26,7 +26,7 @@ struct RunJournal: View {
             }
             if let prompt = session.approval {
                 review(prompt).id(prompt.id)
-                    .task {
+                    .task(id: prompt.id) {
                         // Prevent a repeated tap confirming a subsequent step.
                         try? await Task.sleep(for: .milliseconds(350))
                         if !Task.isCancelled { readyFor = prompt.id }

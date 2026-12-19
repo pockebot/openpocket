@@ -132,6 +132,7 @@ struct WorkspaceView: View {
 private struct EntryEditor: View {
     @Environment(LocalWorkspace.self) private var workspace
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State var item: PocketEntry
     @State private var errorMessage: String?
 
@@ -151,6 +152,9 @@ private struct EntryEditor: View {
                 if let errorMessage {
                     Text(errorMessage).foregroundStyle(.red)
                 }
+            }
+            .overlay {
+                if scenePhase != .active { Color(uiColor: .systemBackground).ignoresSafeArea() }
             }
             .navigationTitle(item.kind.label)
             .navigationBarTitleDisplayMode(.inline)
