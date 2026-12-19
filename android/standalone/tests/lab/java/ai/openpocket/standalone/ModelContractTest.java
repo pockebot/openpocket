@@ -20,6 +20,7 @@ public final class ModelContractTest {
         if (!ok) throw new AssertionError("model contract failed");
     }
     public static void run() throws Exception {
+        CloudPlannerTest.run();
         Screen screen=new Screen(2);
         screen.items.add(new Screen.Item("e1","Mark","","",false,false,true,false));
         screen.items.add(new Screen.Item("e2","private-editor-text","","",true,false,false,false));

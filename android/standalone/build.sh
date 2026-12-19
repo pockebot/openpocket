@@ -25,8 +25,8 @@ if [[ "$apk" == OpenPocket ]]; then
 fi
 extra=()
 if [[ "$apk" == TestLab ]]; then
-  extra=(src/main/java/ai/openpocket/standalone/{ModelClient,ModelConfig,Suggestion,Screen,Commands,Safety,Arithmetic,ApprovalGate}.java
-         tests/lab/java/ai/openpocket/standalone/{ModelContractTest,TransportTest}.java)
+  extra=(src/main/java/ai/openpocket/standalone/{ModelClient,ModelConfig,CloudPlanner,Suggestion,Screen,Commands,Safety,Arithmetic,ApprovalGate}.java
+         tests/lab/java/ai/openpocket/standalone/{CloudPlannerTest,ModelContractTest,TransportTest}.java)
 fi
 "$bt/aapt2" compile --dir "$work/res" -o "$work/res.zip"
 "$bt/aapt2" link --manifest "$source_dir/AndroidManifest.xml" -I "$jar" -o "$work/base.apk" \
