@@ -38,6 +38,26 @@ enum PolicyProbe {
                 } catch { checks.append("unavailable") }
             }
         }
+        for scale in [1.0, 0.75, 0.5, 1.5] {
+            for invert in [false, true] {
+                let w = Int(Double(cg.width) * scale), h = Int(Double(cg.height) * scale)
+                guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
+                        bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
+                let rect = CGRect(x: 0, y: 0, width: w, height: h)
+                context.interpolationQuality = .high
+                context.draw(cg, in: rect)
+                if invert {
+                    context.setBlendMode(.difference)
+                    context.setFillColor(CGColor(gray: 1, alpha: 1))
+                    context.fill(rect)
+                }
+                guard let image = context.makeImage(), let read = try? CalculatorOCR.read(image) else { continue }
+                let d = read.diagnostics
+                let second = read.screen.flatMap { try? CalculatorLabels.validate(image, screen: $0) }
+                checks.append("\(w) \(invert ? "light" : "dark") \(d.reason):\(d.missingDigits.joined()) \(second?.count ?? -1)")
+            }
+        }
         return checks.joined(separator: "\n")
     }
 
