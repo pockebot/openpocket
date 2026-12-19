@@ -52,7 +52,7 @@ for mod in CellUse DeviceHubCore DeviceHubDiagnostics PhoneProbeCore DeviceHubCl
     swift -emit-module -emit-object -module-name "$mod" "$src"/*.swift -o "$mod.o"
 done
 swift -Xlinker -rpath -Xlinker "$frameworks" -o RuntimeChecks *.o \
-    "$lab/Host/CalculatorFeed.swift" \
+    "$lab/Host/CalculatorFeed.swift" "$lab/Host/LiveFrameGate.swift" \
     "$lab/Policy/CalculatorAgent.swift" "$lab/Policy/CalculatorLabels.swift" "$lab/Policy/DigitGlyphs.swift" \
     "$lab/Policy/CalculatorColumns.swift" \
     "$lab/Visual/"*.swift "$lab/VisualTests/VisualFrameTests.swift" \

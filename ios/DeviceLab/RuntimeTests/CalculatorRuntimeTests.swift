@@ -18,6 +18,7 @@ private final class CalculatorSession {
     private var duringDecision: CGImage?
     private var relay: Task<Void, Never>?
     private var received = 0
+    private var sequence: UInt64 = 0
     private let visual: Bool
     private let limits: PhoneActionRunner.Configuration
     private(set) var ended = 0
@@ -41,8 +42,13 @@ private final class CalculatorSession {
         receiver.onCommand = { [weak self] in self?.commands.append($0) }
         runtime.onEnded = { [weak self] in self?.ended += 1 }
         relay = Task { [weak self, session] in
+            var gate = LiveFrameGate()
             for await frame in session.frames {
                 guard let self else { return }
+                if visual && gate.admit(frame, session: session.id.rawValue) != .accept {
+                    Issue.record("Expected a live frame")
+                    return
+                }
                 feed.receive(frame, inputReady: true, into: runtime)
                 if let image = duringDecision, runtime.snapshot.status == .deciding {
                     // Same MainActor turn, before the runtime's async agent can
@@ -81,6 +87,14 @@ private final class CalculatorSession {
     }
 
     private func sample(_ image: CGImage) -> RemoteDisplayFrame {
+        if visual {
+            sequence += 1
+            let value = FrameMetadata(generation: SessionGeneration(rawValue: session.id.rawValue),
+                                      sequenceNumber: sequence, receivedAt: Date(),
+                                      pixelSize: PixelSize(width: image.width, height: image.height),
+                                      orientation: .portrait)
+            return RemoteDisplayFrame(metadata: .videoFrame(value), image: image)
+        }
         let metadata = ScreenshotMetadata(
             generation: SessionGeneration(rawValue: session.id.rawValue), receivedAt: Date(),
             pixelSize: PixelSize(width: image.width, height: image.height), orientation: .portrait
@@ -121,6 +135,30 @@ private final class CalculatorSession {
         await session.disconnect()
         await relay?.value
     }
+}
+
+@Test func onlyDecodedVideoAfterHandshake() throws {
+    let data = VisualFrameTests.png("0")
+    let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+    let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    let id = UUID(), generation = SessionGeneration(rawValue: id), now = Date()
+    let size = PixelSize(width: image.width, height: image.height)
+    let photo = ScreenshotMetadata(generation: generation, receivedAt: now, pixelSize: size, orientation: .portrait)
+    let still = RemoteDisplayFrame(metadata: .screenshot(photo), image: image)
+    func frame(_ seq: UInt64, _ seconds: Double = 0) -> RemoteDisplayFrame {
+        let video = FrameMetadata(generation: generation, sequenceNumber: seq, receivedAt: now.addingTimeInterval(seconds),
+                                  pixelSize: size, orientation: .portrait)
+        return RemoteDisplayFrame(metadata: .videoFrame(video), image: image)
+    }
+    var gate = LiveFrameGate()
+    #expect(gate.admit(still, session: id, now: now) == .skip)
+    #expect(gate.admit(frame(1), session: UUID(), now: now) == .reject)
+    #expect(gate.admit(frame(1, -2), session: id, now: now) == .reject)
+    #expect(gate.admit(frame(1), session: id, now: now) == .accept)
+    #expect(gate.admit(frame(1), session: id, now: now) == .reject)
+    #expect(gate.admit(frame(2, -0.1), session: id, now: now) == .reject)
+    #expect(gate.admit(frame(4), session: id, now: now) == .accept)
+    #expect(gate.admit(still, session: id, now: now) == .reject)
 }
 
 private actor MemoryVision: VisualResponder {

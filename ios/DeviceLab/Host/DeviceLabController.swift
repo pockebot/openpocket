@@ -60,10 +60,10 @@ final class DeviceLabController {
         }
     }
 
-    private static func localClient() throws -> DeviceHubClient {
+    private static func localClient(liveVideo: Bool) throws -> DeviceHubClient {
         let route = try ConnectionRoute(mode: .localVPN, peer: TunnelConfiguration.standard.deviceAddress)
         guard VPNRouteCheck.status(for: route) == .tunnel else { throw TunnelError.connectionStopped }
-        let native = RoutedNativeClient.wrap(try NativeSessionClient.deviceHubLive(probeScreenshots: true),
+        let native = RoutedNativeClient.wrap(try NativeSessionClient.deviceHubLive(probeScreenshots: !liveVideo),
                                              route: route, diagnostics: RouteDiagnostics(mode: .localVPN))
         // Diagnostics stay in a bounded volatile buffer, with no disk or upload clients.
         let recorder = try DiagnosticRecorder(
@@ -81,7 +81,8 @@ final class DeviceLabController {
     }
 
     func enableTunnel() {
-        guard mayStart else { return }
+        guard mayStart, let view, !view.visualMode || view.visualGoal != nil else { return }
+        let liveVideo = view.visualMode
         let id = UUID()
         generation = id
         set(.connecting, "请在系统弹窗中核对并允许 OpenPocket 本机隧道。")
@@ -91,7 +92,7 @@ final class DeviceLabController {
             do {
                 try await tunnel.connect(displayName: "OpenPocket 本机验证")
                 guard generation == id, !Task.isCancelled else { return }
-                let local = try Self.localClient()
+                let local = try Self.localClient(liveVideo: liveVideo)
                 let paired = try await local.pairedDevices()
                 guard generation == id, !Task.isCancelled else { return }
                 client = local
@@ -209,8 +210,16 @@ final class DeviceLabController {
 
         frames = Task { [weak self] in
             let feed = CalculatorFeed()
+            var video = LiveFrameGate()
             for await frame in opened.frames {
                 guard let self, generation == id, !Task.isCancelled else { return }
+                if view?.visualMode == true {
+                    switch video.admit(frame, session: opened.id.rawValue) {
+                    case .skip: continue
+                    case .reject: end(.failed, "实时视频中断、错序或画面已过期。"); return
+                    case .accept: break
+                    }
+                }
                 guard frame.metadata.generation.rawValue == opened.id.rawValue,
                       frame.metadata.orientation == .portrait,
                       tunnel.status == .connected, UIApplication.shared.isProtectedDataAvailable else {
@@ -263,7 +272,9 @@ final class DeviceLabController {
         run.onEnded = { [weak self, weak run] in
             guard let self, let run, self.generation == id else { return }
             let snapshot = run.snapshot
-            if let goal, VisualAgent.verified(snapshot, goal: goal) {
+            if let goal, self.fresh, self.inputReady, self.background,
+               self.tunnel.status == .connected, UIApplication.shared.isProtectedDataAvailable,
+               VisualAgent.verified(snapshot, goal: goal) {
                 self.end(.verified, "模型已读回 \(goal.result)，与本机核算相符。\(snapshot.acceptedTapCount) 次点按，\(snapshot.observations.count) 帧。请在系统计算器核实。")
             } else if goal == nil, CalculatorAgent.verified(snapshot) {
                 self.end(.verified, "画面已核对 \(plan.progression)。请在系统计算器再次核实。")
