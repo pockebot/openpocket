@@ -206,6 +206,7 @@ final class DeviceLabController {
 
 
         frames = Task { [weak self] in
+            let feed = CalculatorFeed()
             for await frame in opened.frames {
                 guard let self, generation == id, !Task.isCancelled else { return }
                 guard frame.metadata.generation.rawValue == opened.id.rawValue,
@@ -218,8 +219,8 @@ final class DeviceLabController {
                     set(.ready, "本机画面与输入服务已就绪。只允许一次计算器验证。")
                     limit(60, "未在时限内确认，已断开。")
                 }
-                if view?.phase == .running && background {
-                    runtime?.receive(frame, inputReady: inputReady)
+                if view?.phase == .running && background, let runtime {
+                    feed.receive(frame, inputReady: inputReady, into: runtime)
                 }
             }
             if let self, generation == id { end(.failed, "画面流已停止，未确认结果。") }
@@ -254,6 +255,7 @@ final class DeviceLabController {
                 switch snapshot.stopReason {
                 case "deliveryUncertainNoRetry": reason = "点按送达状态不明，请在计算器核对。"
                 case "agentFailed": reason = "计算器画面、键盘布局或读数未通过校验。"
+                case "screenChangedDuringDecision": reason = "识别期间画面发生变化或无法复核，已停止。"
                 case "freshFrameTimedOut", "staleDecision", "decisionTimedOut", "runTimedOut":
                     reason = "没能在限时内用新画面核对结果。"
                 case "inputContextChanged", "screenDimensionsChanged": reason = "输入状态或画面尺寸变化，已停止。"
