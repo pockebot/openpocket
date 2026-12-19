@@ -50,7 +50,20 @@ enum DeviceIntegrationTests {
         guard case .event(_, "讨论 方案") = DeviceIntegration.parse(event) else { fatalError("Calendar") }
         precondition(DeviceIntegration.isHandoff(event))
         let config = PocketModelConfig(endpoint: URL(string: "http://invalid.local")!, model: "", apiKey: "")
+        // Go through the production planner, not just the device parser:
+        // a reminder phrase inside local text is content, not a scheduling request.
+        let localText = try await PocketPlanner.plan(
+            "记笔记 5分钟后提醒我 喝水；添加待办 晚饭后提醒我散步；搜索 后提醒我；5分钟后提醒我 喝水",
+            model: config
+        )
+        precondition(localText == [
+            .addNote("5分钟后提醒我 喝水"), .addTask("晚饭后提醒我散步"),
+            .search("后提醒我"), .device("5分钟后提醒我 喝水")
+        ])
+        let quotedInvalid = try await PocketPlanner.plan("查找笔记 25小时后提醒我", model: config)
+        precondition(quotedInvalid == [.search("25小时后提醒我")])
         for invalid in ["计时 25小时", "计时 0分钟", "倒计时 99999999999999999999999秒",
+                        "25小时后提醒我 散步", "0分钟后提醒我 喝水", "晚饭后提醒我 散步",
                         "计时 -1秒", "5分钟后提醒我", "复制算式 4/0", "在地图搜索",
                         "运行快捷指令 ", "运行快捷指令 A\u{202E}B", "新建日程 2027-02-29 15:45 讨论",
                         "新建日程 2027-02-28 25:45 讨论", "运行快捷指令 " + String(repeating: "A", count: 121)] {
