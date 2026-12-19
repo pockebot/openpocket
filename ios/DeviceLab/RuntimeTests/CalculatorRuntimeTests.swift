@@ -19,7 +19,7 @@ private final class CalculatorSession {
     private(set) var commands: [DeviceCommand] = []
     let runtime: CellUseRuntime
 
-    init(rejectDelivery: Bool = false) {
+    init(agent: CalculatorAgent = CalculatorAgent(), rejectDelivery: Bool = false) {
         let receiver = Receiver(rejectDelivery: rejectDelivery)
         session = DeviceSession(
             id: DeviceSessionID(rawValue: UUID()),
@@ -29,7 +29,7 @@ private final class CalculatorSession {
             command: { try await receiver.send($0) }, disconnect: {}
         )
         runtime = CellUseRuntime(runID: UUID(), session: session,
-                                 agent: CalculatorAgent(), configuration: CalculatorAgent.limits)
+                                 agent: agent, configuration: CalculatorAgent.limits)
         receiver.onCommand = { [weak self] in self?.commands.append($0) }
         runtime.onEnded = { [weak self] in self?.ended += 1 }
         relay = Task { [weak self, session] in
@@ -99,32 +99,66 @@ private final class CalculatorSession {
     }
 }
 
-@Test @MainActor
-func calculatorProducesTwoNativeTapsAndRequiresFinalFrame() async throws {
-    let fixture = CalculatorSession()
+@Test(arguments: ["77", "78", "80", "70", "42"]) @MainActor
+func calculatorProducesTwoNativeTapsAndRequiresFinalFrame(target: String) async throws {
+    // Expected normalized key centers come from the synthetic keyboard, not the agent.
+    let keys: [Character: (x: Double, y: Double)] = [
+        "7": (0.148, 0.557), "8": (0.383, 0.557), "4": (0.148, 0.665),
+        "2": (0.383, 0.773), "0": (0.383, 0.881)
+    ]
+    let plan = try #require(CalculatorPlan(target))
+    let fixture = target == "77" ? CalculatorSession() : CalculatorSession(agent: CalculatorAgent(plan: plan))
     let runtime = fixture.runtime
     try await fixture.exercise {
-        for (i, display) in ["0", "7"].enumerated() {
-            try await fixture.present(display)
+        for (i, digit) in target.enumerated() {
+            let expected = try #require(keys[digit])
+            try await fixture.present(i == 0 ? "0" : String(target.prefix(i)))
             try #require(fixture.commands.count == i + 1)
             guard case .tap(let point) = fixture.commands[i] else {
                 Issue.record("Unexpected non-tap input")
                 return
             }
             print("Synthetic \(CalculatorFixture.width)×\(CalculatorFixture.height) tap \(i + 1): \(point.x), \(point.y)")
-            #expect(abs(point.x / Double(CalculatorFixture.width) - 0.148) < 0.02)
-            #expect(abs(point.y / Double(CalculatorFixture.height) - 0.557) < 0.02)
+            #expect(abs(point.x / Double(CalculatorFixture.width) - expected.x) < 0.02)
+            #expect(abs(point.y / Double(CalculatorFixture.height) - expected.y) < 0.02)
             #expect(runtime.snapshot.acceptedTapCount == i + 1)
             #expect(!CalculatorAgent.verified(runtime.snapshot))
             #expect(fixture.ended == 0)
             try await Task.sleep(for: .seconds(CalculatorAgent.limits.afterTapDelay))
         }
-        try await fixture.present("77")
+        if target != "77" { #expect(fixture.commands[0] != fixture.commands[1]) }
+        try await fixture.present(target)
         #expect(CalculatorAgent.verified(runtime.snapshot))
         #expect(runtime.snapshot.observations.allSatisfy { ($0.screenshotBytes ?? 0) > 0 })
         #expect(runtime.snapshot.status == .completed)
         try await fixture.present("0")
         #expect(fixture.ended == 1 && fixture.commands.count == 2)
+    }
+}
+
+@Test(arguments: ["0", "77"]) @MainActor
+func calculatorStopsAfterWrongIntermediateOrFinalReadout(wrongDisplay: String) async throws {
+    let plan = try #require(CalculatorPlan("70"))
+    let fixture = CalculatorSession(agent: CalculatorAgent(plan: plan))
+    try await fixture.exercise {
+        // An unchanged 0 must prevent the second tap. The old fixed target 77
+        // must not count as success after a plan that requested 70.
+        let validPrefix = wrongDisplay == "0" ? ["0"] : ["0", "7"]
+        for (i, display) in validPrefix.enumerated() {
+            try await fixture.present(display)
+            try #require(fixture.runtime.snapshot.acceptedTapCount == i + 1)
+            try await Task.sleep(for: .seconds(CalculatorAgent.limits.afterTapDelay))
+        }
+        try await fixture.present(wrongDisplay)
+        let result = fixture.runtime.snapshot
+        #expect(result.status == .stopped)
+        #expect(result.stopReason == "agentFailed")
+        #expect(!CalculatorAgent.verified(result))
+        #expect(result.observations.count == validPrefix.count + 1)
+        #expect(result.acceptedTapCount == validPrefix.count)
+        try await fixture.present(wrongDisplay == "0" ? "7" : "70")
+        #expect(fixture.ended == 1 && fixture.commands.count == validPrefix.count)
+        #expect(fixture.runtime.snapshot.status == .stopped)
     }
 }
 
