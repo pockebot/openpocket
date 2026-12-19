@@ -8,6 +8,7 @@ struct TaskView: View {
     @State private var dictation = Dictation()
     @State private var input = ""
     @State private var showSettings = false
+    @State private var showSkills = false
     @AppStorage("systemPlanner") private var systemPlanner = false
     @State private var showScreenAssistant = false
     @State private var showBrowserAssistant = false
@@ -55,6 +56,13 @@ struct TaskView: View {
                 if dictation.active { dictation.cancel("听写已中断，请核对文字。") }
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
+            .sheet(isPresented: $showSkills) {
+                SkillLibraryView(instruction: input) { text in
+                    input = text
+                    session.clear()
+                    reader.scrollTo("top", anchor: .top)
+                }
+            }
             .sheet(isPresented: $showBrowserAssistant) { BrowserAgentView() }
             .sheet(isPresented: $showScreenAssistant) {
                 ScreenAssistantView().environment(workspace)
@@ -93,7 +101,26 @@ struct TaskView: View {
                 .background(Palette.ink, in: .rect(cornerRadius: 11))
                 .accessibilityHidden(true)
             Text("OpenPocket").font(.title2.bold())
-            Spacer()
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+            Spacer(minLength: 2)
+            Button {
+                typing = false
+                showSkills = true
+            } label: {
+                ViewThatFits {
+                    Label("技能", systemImage: "square.stack.3d.up.fill")
+                        .font(.subheadline.bold())
+                        .padding(.horizontal, 12)
+                        .fixedSize()
+                    Image(systemName: "square.stack.3d.up.fill")
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+            }
+            .disabled(session.busy || dictation.active)
+            .accessibilityLabel("我的技能")
+            .accessibilityIdentifier("skills.open")
             Button {
                 typing = false
                 showSettings = true

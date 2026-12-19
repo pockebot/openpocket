@@ -158,4 +158,59 @@ final class OpenPocketUITests: XCTestCase {
         expect("browser.done", containing: "已完成 4 步")
         capture("11-web")
     }
+
+    func testSaveAndReuseSkill() {
+        launch()
+        tap("sample.calculate")
+        tap("skills.open")
+        let name = app.textFields["skill.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Estimate")
+        tap("skill.save")
+        XCTAssertTrue(app.buttons["skill.use.Estimate"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        tap("skills.open")
+        capture("12-skills")
+        tap("skill.use.Estimate")
+        XCTAssertFalse(app.staticTexts["task.phase"].exists)
+        tap("task.start")
+        expect("task.result.0", containing: "= 60")
+    }
+
+    func testKeychainSettingsAndCloudConsent() {
+        launch()
+        tap("settings.open")
+        let model = app.textFields["model.name"]
+        let key = app.secureTextFields["model.key"]
+        app.swipeUp()
+        XCTAssertTrue(model.waitForExistence(timeout: 5))
+        model.tap()
+        model.typeText("test-model")
+        key.tap()
+        key.typeText("fake-key-only")
+        tap("model.save")
+        XCTAssertTrue(app.alerts["已保存模型配置"].waitForExistence(timeout: 5))
+        tap("好")
+        app.terminate()
+        app.launch()
+        let input = app.descendants(matching: .any)["task.input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.tap()
+        input.typeText("Explain gravity")
+        tap("task.start")
+        expect("task.review", containing: "Explain gravity")
+        expect("task.review", containing: "test-model")
+        tap("task.decline")
+        expect("task.phase", containing: "已停止")
+        tap("settings.open")
+        app.swipeUp()
+        tap("model.clear")
+        tap("移除")
+        XCTAssertTrue(app.buttons["settings.open"].waitForExistence(timeout: 5))
+        tap("task.start")
+        expect("task.phase", containing: "未完成")
+        XCTAssertFalse(app.buttons["task.confirm"].exists)
+    }
 }
