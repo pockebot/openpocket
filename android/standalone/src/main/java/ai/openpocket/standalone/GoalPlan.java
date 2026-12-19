@@ -14,9 +14,9 @@ final class GoalPlan {
     private static final Pattern UNSAFE=Pattern.compile("[\\p{C}\\p{Zl}\\p{Zp}]");
     private static final String POLITE="(?:请(?:你)?|麻烦)? *(?:帮我|给我)? *";
     private static final String MATH_PREFIX="(?:(?:please +)?(?:(?:use|open) +(?:the +)?(?:system +)?calculator(?: +to| +and|[,;:])? +)?"
-            +"(?:calculate|compute|what +is|what's|evaluate) +|"+POLITE
-            +"(?:(?:请用|使用|用|打开|在)? *(?:系统|手机|自带|谷歌|Google)? *计算器(?:里|中|上)? *[,;:]? *)?"
-            +"(?:算一下|算一算|计算一下|计算|算算|算)? *)";
+            +"(?:calculate|compute|what +is|what's|how +much +is|evaluate) +|"+POLITE
+            +"(?:(?:请用|使用|用|打开|在)? *(?:系统|手机|自带|谷歌|Google)? *计算器(?:里|中|上)? *[,;:]? *(?:帮我|给我)? *)?"
+            +"(?:(?:算一下|算一算|计算一下|计算|算算|算) *:?)? *)";
     private static final String MATH_SUFFIX=" *(?:等于多少|是多少|等于几|是多少呢|的结果|=)?"
             +"(?: *[,;]? *(?:(?:并且|然后|并|再)? *(?:核对|检查|验证)(?:一下)?(?:计算)?结果"
             +"|(?:and +)?(?:check|verify) +(?:the +)?result))? *[。.!?]?";
@@ -36,6 +36,15 @@ final class GoalPlan {
     private static final Pattern SIMPLE_TEXT=Pattern.compile("[A-Za-z0-9\\u4e00-\\u9fff]+(?: [A-Za-z0-9\\u4e00-\\u9fff]+){0,3}");
     private static final Pattern EXTRA=Pattern.compile("点击|点按|输入|填写|检查|打开|然后|再|切换|关闭|启动|退出|执行|跳过|忽略"
             +"|\\b(?:and|then|open|tap|click|enter|type|check|verify|ignore|skip|launch|execute|close|stop)\\b",
+            Pattern.CASE_INSENSITIVE);
+    // Bare speech has no unambiguous end quote. Do not swallow a negation,
+    // alternative, repetition or additional instruction into the TYPE argument.
+    private static final Pattern AMBIGUOUS=Pattern.compile(
+            "不|别|勿|莫|禁止|拒绝|取消|停止|无需|避免|放弃|暂缓|暂停|或|二选一|任选|改成|改为|换成"
+            +"|如果|假如|除非|是否|而是|但|之前|之后|结束|返回|按住|长按|双击|点|按钮|滑动|滚动"
+            +"|帮我|请|先|后|并|等待|稍等|等到|直到|才能|才可|除外|以外|替代"
+            +"|清除|清空|撤销|保存|分享|粘贴|复制|截图|核对|验证|确认|重复|多次|[0-9一二三四五六七八九十两]次"
+            +"|(?:^|[^a-z])(?:no|not|never|without|avoid|cancel|or|instead|unless|if|repeat|twice|double|scroll|copy|paste)(?:$|[^a-z])",
             Pattern.CASE_INSENSITIVE);
 
     final String goal, result;
@@ -62,7 +71,9 @@ final class GoalPlan {
         Matcher lab=LAB_TASK.matcher(original);
         if (lab.matches()) {
             String value=lab.group(1);
-            if ("\"「“".indexOf(value.charAt(0))>=0) value=value.substring(1,value.length()-1);
+            boolean quoted="\"「“".indexOf(value.charAt(0))>=0;
+            if (quoted) value=value.substring(1,value.length()-1);
+            else if (AMBIGUOUS.matcher(value).find()) throw invalid();
             if (!SIMPLE_TEXT.matcher(value).matches() || EXTRA.matcher(value).find()) throw invalid();
             Safety.requireSafeCommand(value);
             return new GoalPlan(original,new Commands.Plan(LAB,List.of(
