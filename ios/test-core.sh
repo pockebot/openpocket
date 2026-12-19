@@ -18,4 +18,5 @@ run transport "$src"/{Core,Integrations}/*.swift PlannerTests/TransportTests.swi
 run screen "$src"/Screen/ScreenReader.swift PlannerTests/ScreenTests.swift
 run skills "$src"/Skills/MobileSkill.swift PlannerTests/SkillTests.swift
 run browser "$src"/Browser/BrowserPlan.swift BrowserTests/BrowserPlanTests.swift
+run reader "$src"/Browser/{BrowserPlan,ReaderPage}.swift BrowserTests/ReaderTransportTests.swift
 rmdir "$work"
