@@ -91,6 +91,40 @@ final class OpenPocketUITests: XCTestCase {
         XCTAssertTrue(app.buttons["标记为未完成"].waitForExistence(timeout: 5))
     }
 
+    func testHomeRevokesPendingApproval() {
+        launch()
+        runExample("workspace")
+        expect("task.review", containing: "周五开会")
+        let originalApproval = app.buttons["task.confirm"]
+        XCTAssertTrue(originalApproval.waitForExistence(timeout: 5))
+        capture("13-before-home")
+
+        XCUIDevice.shared.press(.home)
+        let background = XCTNSPredicateExpectation(
+            predicate: NSPredicate { [app] _, _ in
+                app.state == .runningBackground || app.state == .runningBackgroundSuspended
+            },
+            object: app
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [background], timeout: 8), .completed)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
+        expect("task.phase", containing: "已停止")
+        XCTAssertFalse(originalApproval.exists)
+        XCTAssertFalse(app.staticTexts["task.review"].exists)
+        XCTAssertFalse(app.staticTexts["task.result.0"].exists)
+        capture("14-after-home")
+
+        tap("口袋")
+        XCTAssertTrue(app.staticTexts["还没有记录"].waitForExistence(timeout: 5))
+        tap("助手")
+        tap("task.start")
+        expect("task.review", containing: "周五开会")
+        XCTAssertFalse(app.staticTexts["task.result.0"].exists)
+        tap("task.decline")
+        expect("task.phase", containing: "已停止")
+    }
+
     func testStopAfterFirstWrite() {
         launch()
         runExample("workspace")
