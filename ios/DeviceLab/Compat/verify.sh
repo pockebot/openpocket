@@ -56,5 +56,6 @@ if [[ "$mode" == unsigned ]]; then
     echo 'PASS: arm64 control binary and embedded tunnel. Unsigned; not installable.'
 else
     codesign --verify --deep --strict "$app"
+    bash "$(dirname "$0")/profile-check.sh" "$app"
     echo 'PASS: both signatures and profiles contain the requested Packet Tunnel entitlement.'
 fi
