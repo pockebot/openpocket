@@ -30,14 +30,46 @@ enum CalculatorAgentTests {
     static func successfulRun() async throws {
         let agent = CalculatorAgent()
         let run = UUID()
+        var runner = PhoneActionRunner(runID: run, configuration: CalculatorAgent.limits)
+        let started = ProcessInfo.processInfo.systemUptime
+        runner.start(at: started)
+        precondition(!runner.offer(observation(zero, run: run).frame, inputReady: true, now: started + 1))
+        // Exercise the real ramp-up and post-tap delays, not just the OCR policy.
+        try await Task.sleep(for: .seconds(runner.configuration.initialDelay))
         for (index, png) in [zero, seven, final].enumerated() {
-            let obs = observation(png, index: index, run: run)
+            let first = observation(png, run: run).frame
+            precondition(!runner.offer(first, inputReady: true, now: first.capturedAt))
+            try await Task.sleep(for: .milliseconds(5))
+            let frame = observation(png, run: run).frame
+            precondition(runner.offer(frame, inputReady: true, now: frame.capturedAt))
+            let state = runner.snapshot
+            let obs = PhoneObservation(frame: frame, screenshotPNG: png,
+                                       decisionIndex: state.observations.count - 1,
+                                       acceptedTapCount: state.acceptedTapCount,
+                                       acceptedInputCount: state.acceptedInputCount)
             let decision = try await agent.nextAction(for: obs)
             precondition(decision.version == 1 && decision.runID == run && decision.observationID == obs.frame.id)
+            let now = ProcessInfo.processInfo.systemUptime
+            let command = runner.resolve(decision, now: now)
+            precondition(runner.resolve(decision, now: now) == nil)
             switch (index, decision.action) {
             case (0...1, let .tap(x, y)):
                 precondition(abs(x - 0.148) < 0.02 && abs(y - 0.557) < 0.02)
-            case (2, .finish): break
+                guard let command, command.action == decision.action else { preconditionFailure("Missing tap") }
+                // Fork the state before acknowledgement. An uncertain delivery
+                // must be terminal even if a late success arrives.
+                var failed = runner
+                failed.acknowledge(command: command.id, accepted: false, now: now)
+                failed.acknowledge(command: command.id, accepted: true, now: now)
+                precondition(failed.snapshot.status == .stopped && failed.snapshot.acceptedTapCount == index)
+                precondition(!CalculatorAgent.verified(failed.snapshot))
+                var timedOut = runner
+                timedOut.tick(at: now + runner.configuration.deliveryTimeout + 1)
+                precondition(timedOut.snapshot.stopReason == "deliveryUncertainNoRetry")
+                runner.acknowledge(command: command.id, accepted: true, now: now)
+                precondition(!CalculatorAgent.verified(runner.snapshot))
+                try await Task.sleep(for: .seconds(runner.configuration.afterTapDelay))
+            case (2, .finish): precondition(command == nil && CalculatorAgent.verified(runner.snapshot))
             default: preconditionFailure("Expected exactly two taps followed by finish")
             }
         }
@@ -156,6 +188,6 @@ enum CalculatorAgentTests {
         try labelPolicy()
         try await invalidTransitions()
         try await cancellationAndReplay()
-        print("PASS: offline calculator OCR, two taps, verified finish, geometry, freshness, cancellation and replay")
+        print("PASS: offline calculator OCR + real runner, verified finish, no retry, geometry, freshness, cancellation and replay")
     }
 }

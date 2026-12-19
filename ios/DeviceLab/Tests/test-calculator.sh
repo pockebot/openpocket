@@ -21,7 +21,7 @@ compile_module() {
     "${compiler[@]}" -module-name "$module" -emit-module -emit-module-path "$work/$module.swiftmodule" \
         -emit-object -whole-module-optimization "$@" -o "$work/$module.o"
 }
-compile_module CellUse "$cell/Sources/CellUse/PhoneAgent.swift"
+compile_module CellUse "$cell/Sources/CellUse"/Phone{Agent,ActionRunner}.swift
 compile_module PhoneProbeCore "$cell/Runtime/Sources/PhoneProbeCore"/Calculator{OCR,Screen}.swift
 "${compiler[@]}" -I "$work" "$work/CellUse.o" "$work/PhoneProbeCore.o" \
     "$lab/Policy"/*.swift "$lab/Tests"/*.swift -o "$work/calculator-tests"

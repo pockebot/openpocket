@@ -14,6 +14,21 @@ struct CalculatorAgent: PhoneAgent {
     private let run = Run()
     init() {}
 
+    static var limits: PhoneActionRunner.Configuration {
+        var config = PhoneActionRunner.Configuration()
+        config.maximumTaps = 2
+        config.maximumInputs = 2
+        config.maximumDecisions = 3
+        config.initialDelay = 4
+        config.maximumDecisionFrameAge = 3
+        return config
+    }
+
+    static func verified(_ snapshot: PhoneActionRunner.Snapshot) -> Bool {
+        snapshot.status == .completed && snapshot.acceptedTapCount == 2 &&
+            snapshot.acceptedInputCount == 2 && snapshot.observations.map(\.actionKind) == ["tap", "tap", "finish"]
+    }
+
     func nextAction(for observation: PhoneObservation) async throws -> PhoneDecision {
         try await run.consume(observation)
     }

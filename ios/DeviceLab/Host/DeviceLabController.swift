@@ -231,18 +231,13 @@ final class DeviceLabController {
             end(.failed, "连接未就绪或画面过期，未执行。"); return
         }
         let id = generation
-        var limits = PhoneActionRunner.Configuration()
-        limits.maximumTaps = 2
-        limits.maximumInputs = 2
-        limits.maximumDecisions = 3
-        limits.initialDelay = 4
-        limits.maximumDecisionFrameAge = 3
-        let run = CellUseRuntime(runID: id, session: session, agent: CalculatorAgent(), configuration: limits)
+        let run = CellUseRuntime(runID: id, session: session, agent: CalculatorAgent(),
+                                 configuration: CalculatorAgent.limits)
         runtime = run
         run.onEnded = { [weak self, weak run] in
             guard let self, let run, self.generation == id else { return }
             let snapshot = run.snapshot
-            if snapshot.status == .completed && snapshot.acceptedTapCount == 2 && snapshot.observations.count == 3 {
+            if CalculatorAgent.verified(snapshot) {
                 self.end(.verified, "画面已核对 0 → 7 → 77。请在系统计算器再次核实。")
             } else {
                 self.end(.failed, "未完成读数核验。已接收 \(snapshot.acceptedTapCount) 次点按请求，不会自动重试。")
