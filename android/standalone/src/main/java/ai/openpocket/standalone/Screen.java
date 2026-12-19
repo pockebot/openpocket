@@ -36,6 +36,16 @@ final class Screen {
 
     Screen(int id) { windowId=id; }
 
+    // Google Calculator exposes keypad-driven displays as editable even
+    // with a non-text input type. Only a local arithmetic plan may
+    // observe it; never offer it for ACTION_SET_TEXT, scrolling or tapping.
+    static boolean formulaDisplay(boolean math, String pkg, String resource, String widget) {
+        if (!math || !"com.google.android.calculator".equals(pkg)) return false;
+        if ((pkg+":id/formula").equals(resource)) return "android.widget.EditText".equals(widget);
+        return ((pkg+":id/result_preview").equals(resource) || (pkg+":id/result_final").equals(resource))
+                && "android.widget.TextView".equals(widget);
+    }
+
     boolean sameFrame(Screen other) {
         if (windowId != other.windowId || items.size()!=other.items.size()) return false;
         for (int i=0; i<items.size(); i++) if (!items.get(i).sameAs(other.items.get(i))) return false;

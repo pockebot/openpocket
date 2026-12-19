@@ -33,6 +33,10 @@ final class Frame {
         if (!target.contentEquals(value(n.getPackageName())) || n.getWindowId()!=screen.windowId) {
             throw new IllegalArgumentException("组件超出目标应用范围。");
         }
+        // Pixel's default keypad contains a history subtree even when the user
+        // has not opened history. Prune it before reading labels or children.
+        String resource = value(n.getViewIdResourceName());
+        if (Safety.calculator(target) && resource.startsWith(target+":id/history")) return;
         if (n.isVisibleToUser()) {
             int type = n.getInputType();
             int cls = type & InputType.TYPE_MASK_CLASS;
@@ -45,6 +49,7 @@ final class Frame {
                     || (android.os.Build.VERSION.SDK_INT>=34 && n.isAccessibilityDataSensitive())) {
                 throw new IllegalArgumentException("页面含有受保护的控件，已停止。");
             }
+            boolean display=Screen.formulaDisplay(calculator,target,resource,value(n.getClassName()));
             String text = n.isEditable() && n.getText()!=null ? n.getText().toString() : value(n.getText());
             String desc = value(n.getContentDescription());
             String hint = value(n.getHintText());
@@ -57,14 +62,14 @@ final class Frame {
             }
             if (n.isEditable() && n.isShowingHintText()) text="";
             if (desc.isEmpty() && n.isEditable()) desc=hint;
-            boolean editable = n.isEnabled() && n.isEditable() && cls==InputType.TYPE_CLASS_TEXT
+            boolean editable = !display && n.isEnabled() && n.isEditable() && cls==InputType.TYPE_CLASS_TEXT
                     && (variation==InputType.TYPE_TEXT_VARIATION_NORMAL
                         || variation==InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE
                         || variation==InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE);
-            boolean click = n.isClickable() && n.isEnabled() && !n.isEditable();
-            boolean scroll = n.isScrollable() && n.isEnabled();
+            boolean click = !display && n.isClickable() && n.isEnabled() && !n.isEditable();
+            boolean scroll = !display && n.isScrollable() && n.isEnabled();
             // Never include disabled or unsupported input values in the model's label set.
-            if (n.isEditable() && !editable) throw new IllegalArgumentException("不支持此输入框类型，已停止。");
+            if (n.isEditable() && !editable && !display) throw new IllegalArgumentException("不支持此输入框类型，已停止。");
             if (!text.isEmpty() || !desc.isEmpty() || editable || scroll) {
                 if (screen.items.size()>=Screen.MAX_ITEMS) throw new IllegalArgumentException("页面控件过多，已停止。");
                 Rect rect = new Rect();

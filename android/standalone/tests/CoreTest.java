@@ -138,6 +138,16 @@ public final class CoreTest {
         check(screen.hasResult("60"));
         Screen pixel = new Screen(40);
         String calculator = "com.google.android.calculator:id/";
+        String google="com.google.android.calculator", edit="android.widget.EditText";
+        check(Screen.formulaDisplay(true,google,calculator+"formula",edit));
+        check(!Screen.formulaDisplay(false,google,calculator+"formula",edit));
+        check(!Screen.formulaDisplay(true,"com.other",calculator+"formula",edit));
+        check(!Screen.formulaDisplay(true,google,calculator+"history_formula",edit));
+        check(!Screen.formulaDisplay(true,google,calculator+"formula","custom.Widget"));
+        check(Screen.formulaDisplay(true,google,calculator+"result_preview","android.widget.TextView"));
+        check(Screen.formulaDisplay(true,google,calculator+"result_final","android.widget.TextView"));
+        check(!Screen.formulaDisplay(true,google,calculator+"result_preview",edit));
+        check(!Screen.formulaDisplay(false,google,calculator+"result_final","android.widget.TextView"));
         pixel.items.add(new Screen.Item("e1","","无任何公式",calculator+"formula:edit",false,false,false,false));
         pixel.items.add(new Screen.Item("e2","","没有任何结果",calculator+"result_preview:label",false,false,false,false));
         String[] buttons = {"7", "加", "8", "等于"};
