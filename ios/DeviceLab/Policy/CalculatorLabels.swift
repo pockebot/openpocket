@@ -45,6 +45,10 @@ enum CalculatorLabels {
     // different segmentation of this very frame, never a second input or
     // fused observations from different times. Require all ten actual keys.
     static func inspectRows(_ image: CGImage) throws -> CalculatorScreen {
+        try inspectRows(image, recover: false).0
+    }
+
+    static func inspectRows(_ image: CGImage, recover: Bool) throws -> (CalculatorScreen, [String: ScreenText]?) {
         let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
         let full = try fullLabels(image)
         // Replace just the three rows of 1–9. AC and % are above them;
@@ -73,11 +77,82 @@ enum CalculatorLabels {
             }
         }
         let aspect = bounds.width / bounds.height
+        let inspection = CalculatorScreen.inspect(labels)
+        if recover, inspection.reason == "incompleteOrAmbiguousGrid",
+           !inspection.missingDigits.isEmpty, inspection.ambiguousDigits.isEmpty {
+            let (detected, grid) = try inspectGlyphs(image, full: full)
+            // Row detections must agree independently, including every
+            // partial row. A crop cannot hide or replace a conflicting key.
+            let rowHits = labels.filter { $0.y >= 0.49 && $0.y < 0.825 && $0.x < 0.78 }
+            var seen = Set<String>()
+            for hit in rowHits {
+                guard let key = grid[hit.text], seen.insert(hit.text).inserted,
+                      abs(key.x - hit.x) < 0.02, abs(key.y - hit.y) < 0.015
+                else { throw CalculatorAgent.Rejection.labels }
+            }
+            return (detected, grid)
+        }
         let screen = try completeRows(labels, aspect: aspect)
         // A different segmentation must not hide a foreign label or a
         // contradictory key from the whole-screen inspection.
         try check(full, screen: screen, aspect: aspect)
-        return screen
+        return (screen, nil)
+    }
+
+    // Third segmentation of the same frame, only after *omissions* in both
+    // the upstream grid and the row scan. This never recovers an explicit
+    // conflict, an ambiguous digit or a failed label/geometry check.
+    static func inspectGlyphs(_ image: CGImage, full: [ScreenText]? = nil) throws -> (CalculatorScreen, [String: ScreenText]) {
+        let vision = try full ?? fullLabels(image)
+        try Task.checkCancellation()
+        guard let raster = DigitGlyphs(image) else { throw CalculatorAgent.Rejection.image }
+        let aspect = Double(image.width) / Double(image.height)
+        guard let display = raster.read(in: CGRect(x: 0.35, y: 0.1, width: 0.65, height: 0.32)) else {
+            throw CalculatorAgent.Rejection.display
+        }
+        var readings = [ScreenText(display.text, x: display.x, y: display.y)]
+        // These are search windows. No expected key, number, or tap position
+        // is passed to the glyph reader. Missing ink is always a rejection.
+        for row in 0...3 {
+            for col in 0...2 where row != 3 || col == 1 {
+                try Task.checkCancellation()
+                let x = 0.15 + Double(col) * 0.235
+                let y = 0.557 + Double(row) * 0.235 * aspect
+                let area = CGRect(x: x - 0.09, y: y - 0.04, width: 0.18, height: 0.08)
+                guard let hit = raster.read(in: area), hit.text.count == 1,
+                      (0.019...0.058).contains(hit.bounds.height) else { throw CalculatorAgent.Rejection.layout }
+                readings.append(ScreenText(hit.text, x: hit.x, y: hit.y))
+            }
+        }
+        return try reconcile(vision, with: readings, aspect: aspect)
+    }
+
+    static func reconcile(_ vision: [ScreenText], with readings: [ScreenText], aspect: Double)
+        throws -> (CalculatorScreen, [String: ScreenText]) {
+        guard readings.count == 11, let readout = readings.first, let screen = CalculatorScreen.detect(readings)
+        else { throw CalculatorAgent.Rejection.layout }
+        var observed = Set<String>(), anchors = [ScreenText]()
+        var seenDisplay = false
+        for label in vision {
+            let text = label.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if (0.08..<0.42).contains(label.y) {
+                guard !seenDisplay, text == readout.text, abs(label.x - readout.x) < 0.025,
+                      abs(label.y - readout.y) < 0.02 else { throw CalculatorAgent.Rejection.display }
+                seenDisplay = true
+            } else if label.y >= 0.42, text.count == 1, text.first?.isNumber == true {
+                guard observed.insert(text).inserted, let other = readings.dropFirst().first(where: { $0.text == text }),
+                      abs(label.x - other.x) < 0.02, abs(label.y - other.y) < 0.015
+                else { throw CalculatorAgent.Rejection.labels }
+            } else {
+                anchors.append(label)
+            }
+        }
+        // Even if the readout was missed, independent whole-frame OCR must
+        // corroborate the grid, a clear button and at least one operation.
+        guard observed.count >= 4 else { throw CalculatorAgent.Rejection.labels }
+        let keys = try check(anchors + readings, screen: screen, aspect: aspect)
+        guard keys.count == 10 else { throw CalculatorAgent.Rejection.labels }
+        return (screen, keys)
     }
 
     static func completeRows(_ labels: [ScreenText], aspect: Double) throws -> CalculatorScreen {

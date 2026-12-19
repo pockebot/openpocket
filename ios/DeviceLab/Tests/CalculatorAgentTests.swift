@@ -173,9 +173,23 @@ enum CalculatorAgentTests {
         precondition(grid.count == 10)
         let recovered = try CalculatorLabels.completeRows(labels, aspect: 0.46)
         precondition(recovered.display == "0")
+        let readings = [labels[10]] + Array(labels.prefix(10))
+        let minimal = Array(digits.prefix(4)) + [labels[11], labels[12]]
+        let partial = try CalculatorLabels.reconcile(minimal, with: readings, aspect: 0.46)
+        precondition(partial.0.display == "0" && partial.1.count == 10)
+        for invalid in [Array(minimal.dropFirst()), Array(minimal.dropLast()), minimal + [digits[0]],
+                        minimal + [ScreenText("6", x: 0.148, y: 0.773)],
+                        minimal + [ScreenText("9", x: 0.91, y: 0.345)],
+                        minimal + [ScreenText("Notes", x: 0.5, y: 0.13)],
+                        minimal + [labels[10], labels[10]]] {
+            precondition((try? CalculatorLabels.reconcile(invalid, with: readings, aspect: 0.46)) == nil)
+        }
         for key in 0..<10 {
             var missing = labels
             let duplicate = missing.remove(at: key)
+            var ink = readings
+            ink.remove(at: key + 1)
+            precondition((try? CalculatorLabels.reconcile(labels, with: ink, aspect: 0.46)) == nil)
             precondition((try? CalculatorLabels.completeRows(missing, aspect: 0.46)) == nil)
             precondition((try? CalculatorLabels.completeRows(labels + [duplicate], aspect: 0.46)) == nil)
         }
@@ -361,6 +375,7 @@ enum CalculatorAgentTests {
 
     static func main() async throws {
         CalculatorGoalTests.run()
+        DigitGlyphsTests.run()
         if CommandLine.arguments.dropFirst().elementsEqual(["--sweep"]) {
             try await sweep()
             return
@@ -368,6 +383,13 @@ enum CalculatorAgentTests {
         try await successfulRun()
         try await invalidFrames()
         try await invalidScreens()
+        for value in ["0", "4", "42", "77"] {
+            let bytes = CalculatorFixture(display: value).png()
+            let source = CGImageSourceCreateWithData(bytes as CFData, nil)!
+            let cg = CGImageSourceCreateImageAtIndex(source, 0, nil)!
+            let (screen, keys) = try CalculatorLabels.inspectGlyphs(cg)
+            precondition(screen.display == value && keys.count == 10)
+        }
         try await rowSafety()
         try labelPolicy()
         try await invalidTransitions()

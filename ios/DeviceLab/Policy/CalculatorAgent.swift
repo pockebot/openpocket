@@ -145,7 +145,9 @@ struct CalculatorAgent: PhoneAgent {
             guard issue.reason == "incompleteOrAmbiguousGrid", !issue.missingDigits.isEmpty,
                   issue.ambiguousDigits.isEmpty else { throw Rejection.layout }
             try Task.checkCancellation()
-            screen = try CalculatorLabels.inspectRows(image)
+            let (detected, recovered) = try CalculatorLabels.inspectRows(image, recover: true)
+            if let recovered { return (detected, recovered) }
+            screen = detected
         }
         try Task.checkCancellation()
         return (screen, try CalculatorLabels.validate(image, screen: screen, plan: plan))
