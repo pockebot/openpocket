@@ -2,6 +2,8 @@
 
 标准版入口：[iPhone](../ios/README.md) · [Android](../android/standalone/README.md) · [验收记录和未测项目](mobile-acceptance.md) · [版本沿革与接续点](mobile-history.md) · [iOS 27 实验验证（单独构建）](../ios/DeviceLab/README.md)。
 
+[手机上的 Skydive：实时视频、模型关键帧、真机输入如何衔接](mobile-skydive.md)
+
 两端都是直接在手机上运行的原生程序，不用另开 Node 网关、ADB 服务、镜像、桌面代理或网页控制台。安装和开发自动化测试可能需要电脑。桌面版的 Telegram、WhatsApp、定时任务守护进程、Shell、脚本执行和任意技能代码没有移植进手机。这是有明确动作边界的移动客户端，不是全量桌面 runtime。
 
 ## 选择正确的测试包
