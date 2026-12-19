@@ -1,6 +1,6 @@
 # OpenPocket mobile · 内部候选包验收
 
-2026-12-19，验收记录更新至 iOS 诊断第 9 版安装启动。Android 第 5 版实测一次启动的计算器操作，iOS 标准版实测端内自检，**不等同于双端真机闭环、全量桌面能力迁移或上架验收**。安装及共同测试用例见[移动端说明](mobile.md)，早期里程碑见[版本沿革](mobile-history.md)（止于 `3a6ab39`，后续实测以本文为准）。本地签名产物、设备记录和截图位于 `output/mobile/`，不进 Git。
+2026-12-19，验收记录更新至 iOS 诊断第 9 版补测和控制版视觉模式离线验证。Android 第 5 版实测一次启动的计算器操作，iOS 标准版实测端内自检，**不等同于双端真机闭环、全量桌面能力迁移或上架验收**。安装及共同测试用例见[移动端说明](mobile.md)，早期里程碑见[版本沿革](mobile-history.md)。本地签名产物和设备记录位于 `output/mobile/`，不进 Git。
 
 | 范围 | 已留证 | 仍需独立确认 |
 |---|---|---|
@@ -10,11 +10,11 @@
 | Android 历史版 `4e8fecf`，0.2.1 (4) | **Pixel 10 Pro / Android 16 真机**：Google 系统计算器 9.3 响应四次本机无障碍控件点按，7 + 8 = 15；另一个独立 UID 测试包输入、点按、检查三步，取消零步，协议与离线传输 10/10。154 项核心断言、技能验证、API lint、v3 验签及设备包哈希一致 | 其他系统、厂商限制和第三方交接，语音、真实模型推理，断开 USB 后独立复测 |
 | Android 历史版 `2ca6d70`，0.2.0 (3) | **Android 14 模拟器跨应用通过**：独立 UID 的 Pocket Lab 中输入、点按、检查、滚动；9 组 UI 回归、首屏和拒绝授权、136 项核心断言、技能测试、10 组离线模型请求、v3 验签及安装包哈希一致 | 不能将旧版模拟器覆盖计入新包真机实测 |
 | iPhone 标准版（自检入口 `1a56e1c`），0.2.3 (2) | **iPhone 16 Pro / iOS 27.4 真机**曾安装标准版签名包、回读版本、冷启动自检 9/9、正常启动；Xcode 26.6 / iOS 26.5 模拟器 10 项 XCUITest 同批通过，0 跳过；9 项自检和 13 项 WebKit 检查通过；开发签名、IPA 解包比对通过 | 控制版另列；真机语音、端侧/云端模型与系统交接尚未验证 |
-| iPhone 诊断版 0.2.4 (6–9) | 第 6、7、8 版各有九项自检和合成图回执；仅第 8 版随包参考图通过。第 9 版签名、安装、启动成功，尚无对应诊断 JSON | 双图源未同时通过；第 9 版结果未知。诊断版不能向其他应用发送输入 |
-| iOS 27 单包控制版 0.3.0 (3) | `9709b48` 后用 Xcode 26.6 / SDK 26.5 重新构建 ARM64 主程序及内嵌 Packet Tunnel。Mac 运行时 61 项、允许目标合成图 70/70 通过 | **仍未签名、未装机**。待团队确认协议与用途、取得两个标识的描述文件及签名、本人配对和 VPN 同意，之后才可验证真实画面与输入 |
+| iPhone 诊断版 0.2.4 (6–9) | 各版均有九项自检和合成图回执。仅第 8 版随包图通过；第 9 版补测目标 32，两个图源分别在第 0、1 步失败 | 双图源从未同时通过；本机模型不可用。诊断版无法向其他应用发送输入 |
+| iOS 27 单包控制版 0.3.1 (4) | ARM64 主程序和内嵌 Packet Tunnel 已编译；Mac 禁网运行时 62 项通过。视觉模式通过离线协议及合成图验证，另有一张真实截图离线筛选记录 | **仍未签名、未装机**。待团队确认协议与用途、取得两个标识的描述文件及签名、本人配对和 VPN 同意。未验证语音、真实模型、手机画面传输或实际输入 |
 | 桌面衔接 | TypeScript 构建与检查、58 项相关 Node 测试、10 组双端规划对照；从显式移动元数据导出模板 | 不自动迁移插件、脚本或个人配置 |
 
-Android 系统计算器和独立测试包分开验证；后者使用另一个进程的无网络夹具；真实控件执行和模型协议的离线响应分开测试。Android 16（API 36.1）临时模拟器按本地镜像修正 AVD 目标后启用硬件加速：旧版 0.2.0 (3) 通过冷启动、四步本地任务、拒绝与启用无障碍、独立 UID 的三步操作和批准前停止；不是 Android 14 的九组全量复跑。记录：`output/mobile/android/Build3/Api36Acceptance/README.md`。最低 Android 11 的四类 API 静态检查通过，未在 Android 11 设备运行。iOS 的网页输入和点击仅针对内置测试页；截图识别使用合成图，外部页面用静态 HTML 测试。iOS 另有 60 项真实会话与离线模型联合断言。两端未使用真实付费 API，未上传用户图像。
+Android 系统计算器和独立测试包分开验证；后者使用另一个进程的无网络夹具；真实控件执行和模型协议的离线响应分开测试。Android 16（API 36.1）临时模拟器按本地镜像修正 AVD 目标后启用硬件加速：旧版 0.2.0 (3) 通过冷启动、四步本地任务、拒绝与启用无障碍、独立 UID 的三步操作和批准前停止；不是 Android 14 的九组全量复跑。记录：`output/mobile/android/Build3/Api36Acceptance/README.md`。最低 Android 11 的四类 API 静态检查通过，未在 Android 11 设备运行。iOS 标准版的网页输入和点击仅针对内置测试页；该版截图识别使用合成图，外部页面用静态 HTML 测试。iOS 另有 60 项真实会话与离线模型联合断言。两端未使用真实付费 API，未上传用户图像。
 
 ## 真机回执对应哪个版本
 
@@ -43,13 +43,18 @@ Android 三份 APK 使用同一签名证书，按 SHA-256 区分。以下路径�
 | 6 · `e06ddf2` | 30 | 第 0 步键盘不完整 | 第 0 步键盘不完整 | 自检 9/9；参考图 4 种缩放 × 2 种明暗均漏数字；本机模型 `deviceNotEligible` |
 | 7 · `56d4ef5` | 42 | 第 0 步 `layout` | 第 0 步 `layout` | 自检 9/9；按列、按行诊断均未恢复完整键盘；本机模型不可用 |
 | 8 · `10602b6` | 48 | 第 0 步 `labels` | `verified` | 自检 9/9；仅参考图通过，本机模型不可用 |
-| 9 · `b539694` | 未知 | 未取得结果 | 未取得结果 | 已签名、安装和启动；尚未取得本版诊断 JSON，不能沿用第 8 版结果 |
+| 9 · `b539694` | 32 | 第 0 步 `labels` | 第 1 步 `labels` | 前两次未取得完整回执；后续补测取得本版 JSON，自检 9/9，本机模型不可用 |
 
-第 9 版分别记录两种图源在四种宽度下的识别结果，以定位第 8 版两路表现不一致的原因。缺少回执时既不能判定识别失败，也不能宣称修复。上述诊断没有观察或操作系统计算器。
+第 9 版补测回执在 `output/mobile/ios-probe/Build9/Acceptance/`。目标由 26 + 6 生成，策略检查的是合成读数序列 `0 → 3 → 32`，不是输入算式。初始读数的设备渲染图在宽度 1080 时只匹配三个数字键；缩放到 810、540 后局部复核一致，不代表整条任务通过。此次未进行模型推理，没有观察或操作系统计算器。前两次缺失回执的原因未定。
 
-### 控制版 0.3.0 (3)：仍未签名
+### 单包控制版 0.3.1 (4)：模型模式只通过离线验证
 
-早期未签名包在 `output/mobile/ios-control-unsigned/`，后续同版本号构建在 `output/mobile/ios-control-unsigned-latest/`。加入中英文两位数目标复核（`be7a47f`、`6e906ae`）、同帧按行复核和缺键拒绝测试（`a5d66de`、`3a6ab39`）后，又在 `9709b48` 加入同帧字形核对与冲突拒绝。重新编译了 ARM64 主程序、DeviceHub 桥接与内嵌隧道。Mac 的[运行时联测](../ios/DeviceLab/RuntimeTests/README.md)使用内存接收端，61 个测试方法（含参数展开 86 例）及合成图 70 个允许目标通过，另外 20 个中间读数不可靠的目标在输入前拒绝。早期另有 22 项 cell-use 基础测试、55 项 Rust 库测试和 3 项头文件检查通过。
+控制版的「视觉模型」与「离线诊断」是两条独立路径，和上面的普通签名诊断包也不同。新版本已把[视觉入口](../ios/DeviceLab/Host/DeviceLabView.swift)接到 ARM64 主程序，单包中包含 Packet Tunnel 扩展。以下证据不可互相替代：
+
+- **单张真实截图**：用户提供的一张系统计算器截图在禁网环境通过[画面筛选和坐标限制](../ios/DeviceLab/Visual/VisualFrame.swift)。[测试程序](../ios/DeviceLab/VisualTests/VisualAgentTests.swift)传入 10 个数字、4 个运算符及等号的候选中心，15/15 均在允许范围。没有用模型定位，没有读出结果、上传图片或发送点按。画面匹配不能证明前台应用身份。
+- **离线模型替身**：548 项目标与期望读数检查、32 项 Realtime 协议场景通过，另测了图像遮挡、过期与重放拒绝。主决策路径不走 OCR：[VisualGoal](../ios/DeviceLab/Visual/VisualGoal.swift) 约束任务，[VisualAgent](../ios/DeviceLab/Visual/VisualAgent.swift) 校验模型回复中的键、位置和当前读数，最后一帧请求不提供预期答案。真实调用需用户允许发送每步当前画面和任务文字，并另行提供 API 凭据，未实测。
+- **Mac 禁网运行时**：[62 项联测](../ios/DeviceLab/RuntimeTests/README.md)通过。新增视觉用例用合成的 `9−4=` 画面、模拟回复和内存输入接收端，检查四个动作、五帧读回以及决策时画面变化立即停止。它验证了输入适配器，不证明系统计算器收到点按。
+- **历史离线路径**：0.3.0 (3) 的同帧字形核对见 `9709b48`。当时 Mac 合成图 70 个允许的两位数目标通过，另外 20 个在输入前拒绝。此前的 61 项运行时、22 项 cell-use 基础、55 项 Rust 库及 3 项头文件检查不重复计入新模式。
 
 Xcode 为主程序和扩展申请开发描述文件均返回 `PLA Update available`，现有通配描述文件不含 Network Extensions。处理团队协议本身不能证明网络扩展用途获准。[离线签名预检](../ios/DeviceLab/Compat/profile-check.md)只核对本地材料，不能证明 iOS 27.4 系统接口兼容或真机点按成功。
 
@@ -72,10 +77,11 @@ bash android/standalone/test-chat-auth.sh
 node --test ios/DeviceLab/OnPhone/verify.test.mjs ios/DeviceLab/Compat/profile-check.test.mjs
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash ios/test-core.sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer node scripts/test-mobile-plans.mjs
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash ios/DeviceLab/VisualTests/test-visual.sh ios/DeviceLab/.build/cell-use
 bash scripts/verify-mobile.sh
 ```
 
-最后一步的[验包脚本](../scripts/verify-mobile.sh)要求本地原始交付目录。它对顶层 Android 第 4、5 版分别核对对应回执，本次顶层是第 5 版；检查 iOS 标准包，并在归档存在或交付报告列出时检查 Android 候选包和 iOS 诊断包。它不验证未签名控制版、不查询当前装机状态，也不重演真机操作。新构建须另存并重新验收，不能覆盖旧哈希。模拟器专用 UI 脚本不可用于真机。
+视觉测试要求已存在的固定版本 cell-use 源码，不传截图路径时仅用合成图和内存回复。最后一步的[验包脚本](../scripts/verify-mobile.sh)要求本地原始交付目录。它对顶层 Android 第 4、5 版分别核对对应回执，本次顶层是第 5 版；检查 iOS 标准包，并在归档存在或交付报告列出时检查 Android 候选包和 iOS 诊断包。它不验证未签名控制版、不查询当前装机状态，也不重演真机操作。新构建须另存并重新验收，不能覆盖旧哈希。模拟器专用 UI 脚本不可用于真机。
 
 ### 诊断包：回执完整不等于通过
 
@@ -85,6 +91,7 @@ bash scripts/verify-mobile.sh
 node ios/DeviceLab/OnPhone/verify.mjs output/mobile/ios-probe/Acceptance
 node ios/DeviceLab/OnPhone/verify.mjs output/mobile/ios-probe/Build7/Acceptance
 node ios/DeviceLab/OnPhone/verify.mjs output/mobile/ios-probe/Build8/Acceptance
+node ios/DeviceLab/OnPhone/verify.mjs output/mobile/ios-probe/Build9/Acceptance
 ```
 
-默认模式核对九项自检、版本、随机算式、状态与诊断变体，允许如实记录失败。分别在上面任一命令末尾加 `--require-vision` 或 `--require-ready`：前者要求每份匹配记录的 `policy` 和 `reference` 都为 `verified`，后者还要求 `model` 为 `verified`。**第 6、7、8 版的两种严格检查均应返回非零**，即使第 8 版的参考图已经通过。第 9 版须待本版记录齐全再核对。
+默认模式核对九项自检、版本、随机算式、状态与诊断变体，允许如实记录失败。分别在上面任一命令末尾加 `--require-vision` 或 `--require-ready`：前者要求每份匹配记录的 `policy` 和 `reference` 都为 `verified`，后者还要求 `model` 为 `verified`。**第 6–9 版的两种严格检查均应返回非零**，即使第 8 版的参考图已经通过。
