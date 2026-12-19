@@ -68,6 +68,7 @@ final class TaskSession {
     private(set) var issue: String?
     private(set) var approval: Approval?
     private(set) var usedModel = false
+    private(set) var usedSystemModel = false
     @ObservationIgnored private var request: PocketModelConfig?
     @ObservationIgnored private var job: Task<Void, Never>?
 
@@ -82,10 +83,11 @@ final class TaskSession {
         results = []
         issue = nil
         usedModel = false
+        usedSystemModel = false
         phase = .idle
     }
 
-    func start(_ text: String, model: PocketModelConfig?) {
+    func start(_ text: String, model: PocketModelConfig?, systemModel: Bool = false) {
         guard !busy else { return }
         clear()
         instruction = PocketPlanner.trim(text)
@@ -96,10 +98,19 @@ final class TaskSession {
                     steps = try await makePlan()
                 } catch PlanError.unrecognized {
                     // Never forward mixed or multi-line requests, even in part.
-                    guard let model, !instruction.contains(where: { ";；\n".contains($0) }) else {
+                    guard !instruction.contains(where: { ";；\n".contains($0) }) else {
                         throw PlanError.unrecognized
                     }
                     try Task.checkCancellation()
+                    if systemModel {
+                        usedSystemModel = true
+                        let plan = try await LocalIntelligence.plan(instruction)
+                        try Task.checkCancellation()
+                        steps = plan
+                        try await advance()
+                        return
+                    }
+                    guard let model else { throw PlanError.unrecognized }
                     request = model
                     approval = Approval(
                         title: "允许本次模型请求？",

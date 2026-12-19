@@ -11,6 +11,7 @@ struct SettingsView: View {
     @State private var needsClearConfirmation = false
     @State private var saved = false
     @State private var showAcceptance = false
+    @AppStorage("systemPlanner") private var systemPlanner = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -32,6 +33,14 @@ struct SettingsView: View {
                         Label("本机自检", systemImage: "checkmark.shield")
                     }
                     .accessibilityIdentifier("settings.acceptance")
+                }
+
+                Section {
+                    Toggle("本机智能规划", isOn: $systemPlanner)
+                        .disabled(!systemPlanner && !LocalIntelligence.available)
+                    Text(LocalIntelligence.explanation).font(.subheadline)
+                } footer: {
+                    Text("开启后，常规指令仍走本地规则，其余单句只交给系统本机模型，不再请求下面的在线服务。笔记和待办仍需逐步确认。")
                 }
 
                 if let warning = settings.readFailure {

@@ -8,6 +8,7 @@ struct TaskView: View {
     @State private var dictation = Dictation()
     @State private var input = ""
     @State private var showSettings = false
+    @AppStorage("systemPlanner") private var systemPlanner = false
     @State private var showScreenAssistant = false
     @Environment(LocalWorkspace.self) private var workspace
     @FocusState private var typing: Bool
@@ -83,7 +84,7 @@ struct TaskView: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Label(settings.model == nil ? "本机运行" : "本机优先 · 模型需确认",
+                Label(systemPlanner ? "本机智能" : (settings.model == nil ? "本机运行" : "本机优先 · 模型需确认"),
                       systemImage: "lock.shield.fill")
                     .font(.subheadline.weight(.medium)).foregroundStyle(Palette.mint)
                 Spacer()
@@ -186,7 +187,7 @@ struct TaskView: View {
             Button {
                 typing = false
                 dictation.cancel()
-                session.start(input, model: settings.model)
+                session.start(input, model: settings.model, systemModel: systemPlanner)
             } label: {
                 Label("运行", systemImage: "play.fill")
                     .font(.headline)

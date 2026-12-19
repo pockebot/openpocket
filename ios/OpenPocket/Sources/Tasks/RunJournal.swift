@@ -20,7 +20,10 @@ struct RunJournal: View {
                         .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                 }
             }
-            if session.usedModel {
+            if session.usedSystemModel {
+                Label("本机模型规划 · 请核对内容", systemImage: "cpu")
+                    .font(.footnote)
+            } else if session.usedModel {
                 Label("本次计划来自模型，请核对内容。", systemImage: "network")
                     .font(.footnote).foregroundStyle(.secondary)
             }

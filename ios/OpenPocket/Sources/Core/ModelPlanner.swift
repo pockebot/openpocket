@@ -75,8 +75,12 @@ enum ModelPlanner {
               let message = first["message"] as? [String:Any],
               let json = message["content"] as? String,
               let plan = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String:Any],
-              plan.count == 1, let actions = plan["actions"] as? [[String:String]],
-              (1...8).contains(actions.count) else { throw PlanError.badPlan }
+              plan.count == 1, let actions = plan["actions"] as? [[String:String]] else { throw PlanError.badPlan }
+        return try validate(actions)
+    }
+
+    static func validate(_ actions: [[String:String]]) throws -> [PocketAction] {
+        guard (1...8).contains(actions.count) else { throw PlanError.badPlan }
         return try actions.map { item in
             guard item.count == 2, let kind = item["type"] else { throw PlanError.badPlan }
             let field = kind == "calculate" ? "expression" : (kind == "finish" ? "summary" : "text")
