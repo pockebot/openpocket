@@ -42,14 +42,20 @@ public final class TaskService extends AccessibilityService {
     static TaskService current() { return connected; }
     static String lastStatus() { return lastStatus; }
 
+    enum Source {
+        LOCAL("本机规则"), CHATGPT("ChatGPT 套餐"), API("兼容 API");
+        final String label;
+        Source(String label) { this.label=label; }
+    }
+
     static final class Session {
         final Commands.Plan plan;
         final ModelConfig model;
         final List<String> executed=new ArrayList<>();
         final String target;
         final String label;
-        final long started = SystemClock.elapsedRealtime();
-        long lastInput = started;
+        final long started;
+        long lastInput;
         ApprovalGate review;
         long deadline() { return ApprovalGate.deadline(started,lastInput); }
         int index;
@@ -59,13 +65,36 @@ public final class TaskService extends AccessibilityService {
         int proposedWindow;
         ModelClient pending;
         Commands.Step step;
-        GoalPlan automatic;
+        final GoalPlan automatic;
+        final Source source;
+        private int verified;
         int initialWindow=-1;
-        Session(Commands.Plan plan,ModelConfig model,String target,String label) {
+        Session(Commands.Plan plan,ModelConfig model,String target,String label,
+                GoalPlan automatic,Source source,long started) {
+            if ((automatic==null)!=(source==null)) throw new IllegalArgumentException("任务来源无效。");
             this.plan=plan;
             this.model=model;
             this.target=target;
             this.label=label;
+            this.automatic=automatic;
+            this.source=source;
+            this.started=started;
+            this.lastInput=started;
+        }
+
+        // A successful dispatch is not evidence of its effect. A second read
+        // before the next action must still match, but never counts twice.
+        boolean verifyReadback(Screen screen) {
+            if (automatic==null || (index!=verified && index!=verified+1)
+                    || !AutoCheck.verifyPrefix(screen,automatic,index)) return false;
+            verified=index;
+            return true;
+        }
+
+        String status(String reason) {
+            String summary=reason+"  ·  已执行 "+index+" 步";
+            if (source==null) return summary;
+            return summary+"  ·  已验证 "+verified+" 步  ·  来源："+source.label;
         }
     }
 
@@ -93,20 +122,22 @@ public final class TaskService extends AccessibilityService {
         }
     }
 
-    void startAuto(GoalPlan goal,String pkg,String label) {
+    void startAuto(GoalPlan goal,String pkg,String label,Source source) {
         if (goal==null || (goal.math ? !"com.google.android.calculator".equals(pkg)
                 : !pkg.equals(getPackageName()+".lab") || !pkg.equals(goal.plan.open)
                 || getPackageManager().checkSignatures(getPackageName(),pkg)
                     !=android.content.pm.PackageManager.SIGNATURE_MATCH)) {
             throw new IllegalArgumentException("自动模式仅支持 Google 计算器和同签名 Pocket Lab。");
         }
-        start(goal.plan,null,pkg,label);
-        session.automatic=goal;
-        accept.setVisibility(View.GONE);
-        next.setVisibility(View.GONE);
+        start(goal.plan,null,pkg,label,goal,source);
     }
 
     void start(Commands.Plan plan, ModelConfig model, String pkg, String name) {
+        start(plan,model,pkg,name,null,null);
+    }
+
+    private void start(Commands.Plan plan,ModelConfig model,String pkg,String name,
+                       GoalPlan automatic,Source source) {
         if (connected!=this || session!=null) throw new IllegalArgumentException("服务不可用或已有任务。");
         if (Safety.blockedPackage(pkg) || getPackageName().equals(pkg) || Safety.sensitive(name)
                 || (plan!=null && plan.isMath() && !Safety.calculator(pkg))
@@ -115,9 +146,13 @@ public final class TaskService extends AccessibilityService {
         }
         main.removeCallbacksAndMessages(null);
         hide();
-        session=new Session(plan,model,pkg,name);
+        session=new Session(plan,model,pkg,name,automatic,source,SystemClock.elapsedRealtime());
         try {
             showPanel();
+            if (automatic!=null) {
+                accept.setVisibility(View.GONE);
+                next.setVisibility(View.GONE);
+            }
             update("等待 " + name + " 进入前台…");
             main.postDelayed(this::enter,450);
             main.postDelayed(this::watch,1000);
@@ -222,13 +257,16 @@ public final class TaskService extends AccessibilityService {
             Commands.Step step=s.plan.steps.get(s.index);
             Screen.Item item=screen.resolve(step,s.plan.isMath());
             offer(s,screen,step,item);
-        } catch (IllegalArgumentException unsafe) { end(unsafe.getMessage()); }
+        } catch (IllegalArgumentException unsafe) {
+            // An arbitrary framework exception can include observed text.
+            end(s.automatic==null?unsafe.getMessage():"当前画面或控件不符合任务要求，自动任务已停止");
+        }
         catch (RuntimeException changed) { end("无法确认当前页面，已停止"); }
     }
 
     private boolean sameAutoContext(Session s,Screen screen) {
         if (s.initialWindow!=screen.windowId || !active(s)) return false;
-        if (s.index>0) return AutoCheck.verifyPrefix(screen,s.automatic,s.index);
+        if (s.index>0) return s.verifyReadback(screen);
         if (s.automatic.math) {
             if (!screen.cleanCalculator()) return false;
             for (Screen.Item item:screen.items)
@@ -310,7 +348,7 @@ public final class TaskService extends AccessibilityService {
             s.index++;
             s.proposal=null;
             s.lastInput=SystemClock.elapsedRealtime();
-            update("自动执行 · 已完成 "+s.index+" 步，正在读取实际结果…");
+            update("自动执行 · 已执行 "+s.index+" 步，正在读取实际结果…");
             main.postDelayed(() -> {
                 if (session==s && active(s)) afterAction();
             },s.index==s.plan.steps.size()?1050:670);
@@ -409,7 +447,7 @@ public final class TaskService extends AccessibilityService {
 
     void cancel(String reason) {
         if (session!=null && session.pending!=null) session.pending.cancel();
-        if (session!=null) lastStatus=reason+"  ·  已执行 "+session.index+" 步";
+        if (session!=null) lastStatus=session.status(reason);
         session=null;
         main.removeCallbacksAndMessages(null);
         hide();
@@ -418,7 +456,7 @@ public final class TaskService extends AccessibilityService {
     private void end(String reason) {
         if (session==null) return;
         if (session.pending!=null) session.pending.cancel();
-        lastStatus=reason+"  ·  已执行 "+session.index+" 步";
+        lastStatus=session.status(reason);
         session=null;
         main.removeCallbacksAndMessages(null);
         update(lastStatus);
