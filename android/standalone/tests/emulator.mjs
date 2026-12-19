@@ -75,6 +75,8 @@ function approval(allow) {
 }
 
 await launch();
+input("swipe",450,400,450,1600,350);
+await sleep(500);
 const home=dump(app);
 const demo=point(home,"试一试：计算 (12+3) × 4");
 tap(app,demo);
@@ -167,3 +169,35 @@ await sleep(900);
 point(dump(lab),"Sample");
 await returned("预览后页面有变");
 console.log("PASS stale preview blocked");
+
+input("swipe",450,400,450,1600,350);
+await sleep(500);
+const sample=point(dump(app),"多步示例  ·  笔记、待办和搜索");
+tap(app,sample);
+await sleep(400);
+const flow=dump(app);
+contains(flow,"周五开会");
+contains(flow,"准备演示");
+tap(app,point(flow,"逐步确认"));
+for (let i=1;i<=4;i++) {
+  await sleep(600);
+  const review=dump(app);
+  contains(review,i+" / 4");
+  tap(app,point(review,"批准本步"));
+}
+await sleep(550);
+const result=dump(app);
+contains(result,"(12+3)×4 = 60");
+contains(result,"搜索「开会」");
+contains(result,"周五开会");
+tap(app,point(result,"查看手记"));
+await sleep(400);
+const entries=dump(app);
+point(entries,"周五开会");
+point(entries,"准备演示");
+tap(app,point(entries,"待办"));
+await sleep(350);
+const updated=dump(app);
+assert.ok(updated.some(item=>item.text==="已完成" && item.checked==="true"));
+tap(app,point(updated,"关闭"));
+console.log("PASS local note, todo, calculation, search and check-off");
