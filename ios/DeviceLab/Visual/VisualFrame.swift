@@ -11,6 +11,38 @@ struct VisualFrame: Sendable {
     enum Failure: Error { case input, layout, encode }
 
     let jpeg: Data
+    // Coarse block luminance of the readout only. Key highlights, the
+    // status bar and new frame timestamps are not evidence of progress.
+    struct Readout: Sendable {
+        private let blocks: [UInt8]
+
+        init(_ bytes: UnsafePointer<UInt8>, _ w: Int, _ h: Int) {
+            var values: [UInt8] = []
+            for row in 0..<32 {
+                for col in 0..<96 {
+                    let left = w * col / 96, right = w * (col + 1) / 96
+                    let top = h * (128 + 2 * row) / 512
+                    let bottom = h * (130 + 2 * row) / 512
+                    var sum = 0
+                    for y in top..<bottom {
+                        for x in left..<right { sum += Int(bytes[(y * w + x) * 4 + 1]) }
+                    }
+                    values.append(UInt8(sum / ((bottom - top) * (right - left))))
+                }
+            }
+            blocks = values
+        }
+
+        func changed(from other: Readout) -> Bool {
+            var changes = 0
+            for (a,b) in zip(blocks, other.blocks) where abs(Int(a) - Int(b)) >= 45 {
+                changes += 1
+                if changes >= 4 { return true }
+            }
+            return false
+        }
+    }
+    let readout: Readout
     private let rows: [Double]
     private static let keys = [
         ["", "", "", "/"], ["7", "8", "9", "*"], ["4", "5", "6", "-"],
@@ -59,6 +91,7 @@ struct VisualFrame: Sendable {
         let hidden = (h + 4) / 5
         buffer.fill(CGRect(x: 0, y: h - hidden, width: w, height: hidden))
         rows = try Self.inspect(bytes, width: w, height: h)
+        readout = Readout(bytes, w, h)
         try Task.checkCancellation()
 
         // Only the newly drawn bitmap is encoded, never source PNG metadata.

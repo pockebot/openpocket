@@ -21,6 +21,7 @@ actor VisualAgent: PhoneAgent {
     private var terminated = false
     private var dimensions: (Int, Int)?
     private var lastDecision: Double = 0
+    private var lastReadout: VisualFrame.Readout?
 
     init(runID: UUID, goal: VisualGoal, client: any VisualResponder) {
         self.runID = runID
@@ -52,6 +53,7 @@ actor VisualAgent: PhoneAgent {
     func stop() async {
         guard !terminated else { return }
         terminated = true
+        lastReadout = nil
         await client.close()
     }
 
@@ -72,6 +74,8 @@ actor VisualAgent: PhoneAgent {
             else { throw Failure.context }
             dimensions = (frame.width, frame.height)
             let picture = try VisualFrame(png: observation.screenshotPNG, width: frame.width, height: frame.height)
+            if let lastReadout, !picture.readout.changed(from: lastReadout) { throw Failure.changed }
+            lastReadout = picture.readout
             try check(frame, limit: 1.5)
             let response = try await client.respond(jpeg: picture.jpeg, prompt: Self.prompt(goal, index: index))
             try check(frame, limit: 4)

@@ -116,6 +116,15 @@ enum VisualAgentTests {
         }
         let sends = await replay.prompts
         precondition(sends.count == 1)
+        let unmoved = Model(replies)
+        let noEffect = VisualAgent(runID: id, goal: goal, client: unmoved)
+        _ = try await noEffect.nextAction(for: frame(images[0], run: id, step: 0))
+        do {
+            _ = try await noEffect.nextAction(for: frame(images[0], run: id, step: 1))
+            preconditionFailure("ACK without visible effect must stop")
+        } catch VisualAgent.Failure.changed {}
+        let oldImageRequests = await unmoved.prompts
+        precondition(oldImageRequests.count == 1)
         print("PASS: image-bound visual decisions, independent result readback, rejection before upload, late replies and replay")
     }
 }
