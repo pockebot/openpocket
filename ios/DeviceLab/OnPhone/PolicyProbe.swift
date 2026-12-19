@@ -124,7 +124,17 @@ enum PolicyProbe {
               let cg = CGImageSourceCreateImageAtIndex(source, 0, nil),
               let read = try? CalculatorOCR.read(cg) else { return "no reading" }
         let d = read.diagnostics
-        return "columns:\(d.reason) missing:\(d.missingDigits.joined()) ambiguous:\(d.ambiguousDigits.joined()) rows:\(rowStatus(cg, expected: value))"
+        let glyphs = glyphStatus(cg, expected: value)
+        return "columns:\(d.reason) missing:\(d.missingDigits.joined()) ambiguous:\(d.ambiguousDigits.joined()) rows:\(rowStatus(cg, expected: value)) glyphs:\(glyphs)"
+    }
+
+    private static func glyphStatus(_ image: CGImage, expected: String) -> String {
+        do {
+            let (screen, grid) = try CalculatorLabels.inspectGlyphs(image)
+            return screen.display == expected && grid.count == 10 ? "recognized" : "wrongReadout"
+        } catch let error as CalculatorAgent.Rejection {
+            return String(describing: error)
+        } catch { return "inspection" }
     }
 
     // Diagnostic replay only. This never informs a decision or changes run()'s outcome.
