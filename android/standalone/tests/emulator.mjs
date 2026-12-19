@@ -1,0 +1,169 @@
+/**
+ * UI acceptance for disposable OP_Test AVDs only. Run after manual Accessibility approval.
+ * Never installs packages, changes settings, launches unrelated apps or approves OS dialogs.
+ */
+import { execFileSync } from "node:child_process";
+import { strict as assert } from "node:assert";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const serial = process.argv[2];
+const app = "ai.openpocket.standalone";
+const lab = app + ".lab";
+assert.match(serial ?? "", /^emulator-\d{4,5}$/, "Supply the serial of your disposable emulator");
+const adb = (...args) => execFileSync("adb", ["-s",serial,...args], {
+  encoding: "utf8", maxBuffer: 8*1024*1024, timeout: 14000,
+}).trim();
+const shell = (...args) => adb("shell", ...args);
+function dedicated() {
+  assert.equal(shell("getprop","ro.kernel.qemu"),"1");
+  const expected = shell("getprop","ro.boot.qemu.avd_name");
+  assert.match(expected,/^OP_Test_(34|36)$/);
+  assert.equal(adb("emu","avd","name").split(/\r?\n/)[0],expected);
+}
+dedicated();
+assert.equal(shell("wm","size"),"Physical size: 960x1920");
+assert.equal(shell("wm","density"),"Physical density: 420");
+assert.ok(shell("dumpsys","accessibility").includes("Bound services:{Service[label=OpenPocket,"));
+for (const pkg of [app,lab]) assert.ok(shell("pm","path",pkg).startsWith("package:"));
+console.log("Device", serial, shell("getprop","ro.build.description"));
+
+function guard(pkg) {
+  const info = shell("dumpsys","window");
+  const focus = info.match(/mCurrentFocus=Window[{][^\n]+/);
+  assert.ok(focus && focus[0].includes(" " + pkg + "/"), "Unexpected foreground: " + focus?.[0]);
+  return info;
+}
+async function launch() {
+  dedicated();
+  assert.ok(shell("am","start","-W","-n",app+"/.MainActivity").includes("Status: ok"));
+  await sleep(450);
+  guard(app);
+}
+const input = (...parts) => shell("input", ...parts.map(String));
+function tap(pkg, point) {
+  guard(pkg);
+  input("tap",...point);
+}
+function dump(pkg) {
+  guard(pkg);
+  const xml = adb("exec-out","uiautomator","dump","/dev/tty");
+  const nodes = [...xml.matchAll(/<node\b[^>]+>/g)].map(row =>
+    Object.fromEntries([...row[0].matchAll(/([\w-]+)="([^"]*)"/g)].map(m => [m[1],m[2]]))
+  ).filter(node => node.package===pkg);
+  assert.ok(nodes.length, "No accessible controls in " + pkg);
+  return nodes;
+}
+function point(nodes,value) {
+  const target = nodes.find(n => n.text===value || n.class===value);
+  assert.ok(target,"Missing control: " + value);
+  const [x,y,u,v] = target.bounds.match(/\d+/g).map(Number);
+  return [Math.round((x+u)/2),Math.round((y+v)/2)];
+}
+function contains(nodes,text) {
+  assert.ok(nodes.some(n=>n.text.includes(text)), "Expected: " + text);
+}
+
+// uiautomator disables other services while running. Only inspect the tree before
+// opening a task and after termination. During a task check window focus instead.
+function approval(allow) {
+  const w = guard(lab);
+  const match = w.match(/OpenPocket, frame=\[(\d+),(\d+),(\d+),(\d+)\]/);
+  assert.ok(match && /Window #\d+ Window\{[^\n]+ u0 OpenPocket\}:/.test(w), "No approval panel");
+  const [,x,y,u,v]=match.map(Number);
+  assert.ok(y>1000 && u-x===960 && v-y>=200, "Unexpected approval panel geometry");
+  tap(lab,[allow?770:180,v-95]);
+}
+
+await launch();
+const home=dump(app);
+const demo=point(home,"试一试：计算 (12+3) × 4");
+tap(app,demo);
+await sleep(400);
+const start=point(dump(app),"开始演练");
+tap(app,start);
+await sleep(3800);
+const completed=dump(app);
+point(completed,"60");
+point(completed,"结果已核对");
+tap(app,point(completed,"完成"));
+await sleep(400);
+tap(app,demo);
+await sleep(450);
+tap(app,start);
+await sleep(680);
+tap(app,point(completed,"完成"));
+await sleep(400);
+point(dump(app),"已停止");
+console.log("PASS calculator = 60 and early stop");
+
+async function cross(command) {
+  dedicated();
+  shell("am","force-stop",lab);
+  const home=dump(app);
+  tap(app,point(home,"android.widget.EditText"));
+  await sleep(550);
+  input("keycombination","KEYCODE_CTRL_LEFT","KEYCODE_A");
+  input("text",("open Pocket Lab then " + command).replaceAll(" ","%s"));
+  await sleep(250);
+  guard(app);
+  input("keyevent","BACK");
+  await sleep(500);
+  const preview=dump(app);
+  contains(preview,command);
+  tap(app,point(preview,"预览任务"));
+  await sleep(450);
+  const confirm=dump(app);
+  contains(confirm,lab);
+  tap(app,point(confirm,"打开并预览"));
+  await sleep(2300);
+  guard(lab);
+}
+async function returned(expected) {
+  await launch();
+  contains(dump(app),expected);
+}
+await cross("type hello then tap Mark then check Marked");
+for (let i=0;i<3;i++) {
+  approval(true);
+  await sleep(1600);
+}
+const after=dump(lab);
+point(after,"Protocol PASS");
+point(after,"hello");
+point(after,"Marked");
+await returned("已执行 3 步");
+console.log("PASS model contract, type, exact tap, postcondition and 3-step log");
+
+await cross("scroll down");
+approval(true);
+await sleep(1600);
+point(dump(lab),"Row 13");
+await returned("已执行 1 步");
+console.log("PASS native scroll");
+
+await cross("tap Mark");
+approval(false);
+await sleep(750);
+point(dump(lab),"Ready");
+await returned("手动停止  ·  已执行 0 步");
+console.log("PASS stop before action");
+
+await cross("tap Mark");
+await returned("已停止");
+console.log("PASS switching away stops session");
+
+await cross("tap Private field then type hello");
+approval(true);
+await sleep(1500);
+point(dump(lab),"Private");
+await returned("页面含有受保护的控件");
+console.log("PASS password screen denied before input");
+
+await cross("type hello");
+tap(lab,[500,675]); // select fixture's Mark button to invalidate pending preview
+await sleep(650);
+approval(true);
+await sleep(900);
+point(dump(lab),"Sample");
+await returned("预览后页面有变");
+console.log("PASS stale preview blocked");
