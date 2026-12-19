@@ -69,6 +69,36 @@ assert.match(lab.stopReceipt, /手动停止.*已执行 0 步/);
 assert.ok(lab.transport.includes("10 / 10 groups passed"));
 console.log("PASS: recorded Pixel Calculator final result, separate Lab actions, cancellation and transport checks");
 JS
+elif grep -q "^package: .*versionCode='5'" <<<"$badging"; then
+    grep -q "^package: .*versionName='0.3.0'" <<<"$badging"
+    # Only the one-start, local Google Calculator run was observed on build 5.
+    # A previous build's per-step approvals or Lab tests cannot stand in for it.
+    node - "$dir/android/Acceptance/pixel-10-pro.json" "$sha" <<'JS'
+const assert = require("node:assert/strict");
+const data = JSON.parse(require("node:fs").readFileSync(process.argv[2], "utf8"));
+assert.equal(data.installedApkSHA256, process.argv[3]);
+assert.equal(data.package, "ai.openpocket.standalone");
+assert.equal(data.version, "0.3.0");
+assert.equal(data.build, 5);
+assert.equal(data.device, "Pixel 10 Pro");
+assert.equal(data.android, "16");
+assert.equal(data.sdk, 36);
+const calc = data.systemCalculator;
+assert.equal(calc.package, "com.google.android.calculator");
+assert.equal(calc.input, "36＋28");
+assert.equal(calc.startControl, "自动执行");
+assert.equal(calc.startCount, 1);
+assert.equal(calc.approvalsDuringExecution, 0);
+assert.equal(calc.cloudRequests, 0);
+assert.deepEqual(calc.display.map(row => [row[0], row[1]]),
+    [["result_final", ["64", ""]], ["clr", ["", "全部清除"]]]);
+assert.deepEqual(calc.msg.map(row => row[0]),
+    ["最近的应用任务", "自动执行完成 · 结果已核对：64  ·  已执行 6 步"]);
+assert.equal(data.cloudLoginTested, false);
+assert.equal(data.liveInferenceTested, false);
+assert.equal(data.automaticLabDeviceTested, false);
+console.log("PASS: recorded Pixel one-start Calculator run: 36 + 28 = 64, 6 steps, 0 mid-run approvals");
+JS
 fi
 for file in OpenPocket-Android.apk ios/OpenPocket-iOS.ipa; do
     read -r hash _ < <(shasum -a 256 "$dir/$file")
