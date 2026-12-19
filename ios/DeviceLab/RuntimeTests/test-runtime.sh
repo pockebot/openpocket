@@ -55,5 +55,6 @@ swift -Xlinker -rpath -Xlinker "$frameworks" -o RuntimeChecks *.o \
     "$lab/Host/CalculatorFeed.swift" \
     "$lab/Policy/CalculatorAgent.swift" "$lab/Policy/CalculatorLabels.swift" "$lab/Policy/DigitGlyphs.swift" \
     "$lab/Policy/CalculatorColumns.swift" \
+    "$lab/Visual/"*.swift "$lab/VisualTests/VisualFrameTests.swift" \
     "$lab/Tests/CalculatorFixture.swift" "$lab/RuntimeTests/"*.swift
 offline ./RuntimeChecks --no-parallel

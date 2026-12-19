@@ -18,11 +18,16 @@ private final class CalculatorSession {
     private var duringDecision: CGImage?
     private var relay: Task<Void, Never>?
     private var received = 0
+    private let visual: Bool
+    private let limits: PhoneActionRunner.Configuration
     private(set) var ended = 0
     private(set) var commands: [DeviceCommand] = []
     let runtime: CellUseRuntime
 
-    init(agent: CalculatorAgent = CalculatorAgent(), rejectDelivery: Bool = false) {
+    init(agent: any PhoneAgent = CalculatorAgent(), rejectDelivery: Bool = false,
+         runID: UUID = UUID(), visualGoal: VisualGoal? = nil) {
+        visual = visualGoal != nil
+        limits = visualGoal.map { VisualAgent.limits(for: $0) } ?? CalculatorAgent.limits
         let receiver = Receiver(rejectDelivery: rejectDelivery)
         session = DeviceSession(
             id: DeviceSessionID(rawValue: UUID()),
@@ -31,8 +36,8 @@ private final class CalculatorSession {
             events: AsyncThrowingStream { $0.finish() }, frames: frames.stream,
             command: { try await receiver.send($0) }, disconnect: {}
         )
-        runtime = CellUseRuntime(runID: UUID(), session: session,
-                                 agent: agent, configuration: CalculatorAgent.limits)
+        runtime = CellUseRuntime(runID: runID, session: session,
+                                 agent: agent, configuration: limits)
         receiver.onCommand = { [weak self] in self?.commands.append($0) }
         runtime.onEnded = { [weak self] in self?.ended += 1 }
         relay = Task { [weak self, session] in
@@ -70,7 +75,7 @@ private final class CalculatorSession {
     }
 
     private func image(_ display: String) throws -> CGImage {
-        let data = CalculatorFixture(display: display).png()
+        let data = visual ? VisualFrameTests.png(display) : CalculatorFixture(display: display).png()
         let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
         return try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
     }
@@ -88,7 +93,7 @@ private final class CalculatorSession {
     func present(_ display: String, duringDecision nextDisplay: String? = nil) async throws {
         let base = try image(display)
         if let nextDisplay { duringDecision = try image(nextDisplay) }
-        for _ in 0..<CalculatorAgent.limits.requiredFrames {
+        for _ in 0..<limits.requiredFrames {
             let next = received + 1
             frames.continuation.yield(sample(base))
             try await waitFor { received == next }
@@ -100,7 +105,7 @@ private final class CalculatorSession {
     func exercise(_ body: () async throws -> Void) async throws {
         runtime.start()
         do {
-            try await Task.sleep(for: .seconds(CalculatorAgent.limits.initialDelay))
+            try await Task.sleep(for: .seconds(limits.initialDelay))
             try await body()
         } catch {
             await close()
@@ -115,6 +120,54 @@ private final class CalculatorSession {
         relay?.cancel()
         await session.disconnect()
         await relay?.value
+    }
+}
+
+private actor MemoryVision: VisualResponder {
+    private(set) var frames = Set<Data>()
+    private(set) var closed = false
+    var answers = ["tap 9 618 557 0", "tap - 853 665 9", "tap 4 148 665 9-", "tap = 853 881 9-4", "finish 5"]
+
+    func respond(jpeg: Data, prompt: String) async throws -> String {
+        try #require(!closed && !answers.isEmpty && jpeg.starts(with: [0xff, 0xd8]))
+        #expect(frames.insert(jpeg).inserted)
+        if answers.count == 1 { #expect(!prompt.contains("9-4")) }
+        return "{\"action\":\"\(answers.removeFirst())\"}"
+    }
+    func close() async { closed = true }
+}
+
+@Test(arguments: [false, true]) @MainActor
+func visualModelFeedsNativeRuntimeAndStopsOnChange(changed: Bool) async throws {
+    let goal = try #require(VisualGoal.parse("9-4"))
+    let id = UUID(), client = MemoryVision()
+    let agent = VisualAgent(runID: id, goal: goal, client: client)
+    let fixture = CalculatorSession(agent: agent, runID: id, visualGoal: goal)
+    try await fixture.exercise {
+        if changed {
+            try await fixture.present("0", duringDecision: "9")
+            #expect(fixture.runtime.snapshot.stopReason == "screenChangedDuringDecision")
+            #expect(fixture.commands.isEmpty && fixture.ended == 1)
+            return
+        }
+        let coordinates = [(618,557), (853,665), (148,665), (853,881)]
+        for (i, reading) in goal.readings.enumerated() {
+            try await fixture.present(reading)
+            guard i < coordinates.count else { break }
+            try #require(fixture.commands.count == i + 1)
+            guard case .tap(let point) = fixture.commands[i] else {
+                Issue.record("Only a validated model tap can reach the receiver")
+                return
+            }
+            #expect(abs(point.x - Double(coordinates[i].0) * 1.08) < 0.01)
+            #expect(abs(point.y - Double(coordinates[i].1) * 2.34) < 0.01)
+            #expect(!VisualAgent.verified(fixture.runtime.snapshot, goal: goal))
+            try await Task.sleep(for: .seconds(VisualAgent.limits(for: goal).afterTapDelay))
+        }
+        #expect(VisualAgent.verified(fixture.runtime.snapshot, goal: goal))
+        #expect(fixture.commands.count == 4 && fixture.ended == 1)
+        #expect(await client.frames.count == 5)
+        #expect(await client.closed)
     }
 }
 
