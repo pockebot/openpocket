@@ -62,6 +62,20 @@ function point(nodes,value) {
 function contains(nodes,text) {
   assert.ok(nodes.some(n=>n.text.includes(text)), "Expected: " + text);
 }
+async function findLocalTool(name) {
+  for (let i=0;i<4;i++) {
+    const nodes=dump(app);
+    const tool=nodes.find(n=>n.text===name);
+    if (tool) {
+      const [,y,,v]=tool.bounds.match(/\d+/g).map(Number);
+      if (y>=128 && v<=1857 && v-y>=110) return point(nodes,name);
+    }
+    guard(app);
+    input("swipe",440,1480,440,660,500);
+    await sleep(700);
+  }
+  assert.fail("Cannot find local tool: " + name);
+}
 
 // uiautomator disables other services while running. Only inspect the tree before
 // opening a task and after termination. During a task check window focus instead.
@@ -79,7 +93,13 @@ await launch();
 input("swipe",450,400,450,1600,350);
 await sleep(500);
 const home=dump(app);
-const demo=point(home,"试一试：计算 (12+3) × 4");
+for (const control of ["操作其他应用","点击控件","输入文字","向下浏览","预览跨应用任务","跨应用测试  ·  Pocket Lab"]) {
+  point(home,control);
+}
+// uiautomator temporarily unbinds other services. Check the live binding
+// separately rather than reading the transient UI status inside a dump.
+assert.ok(shell("dumpsys","accessibility").includes("Bound services:{Service[label=OpenPocket,"));
+const demo=await findLocalTool("内置计算器  ·  (12+3) × 4");
 tap(app,demo);
 await sleep(400);
 const start=point(dump(app),"开始演练");
@@ -91,7 +111,7 @@ point(completed,"结果已核对");
 tap(app,point(completed,"完成"));
 await sleep(400);
 // The previous task can wrap differently. Resolve positions again after replacing it.
-tap(app,point(dump(app),"试一试：计算 (12+3) × 4"));
+tap(app,await findLocalTool("内置计算器  ·  (12+3) × 4"));
 await sleep(450);
 tap(app,point(dump(app),"开始演练"));
 await sleep(680);
@@ -114,7 +134,7 @@ async function cross(command) {
   await sleep(500);
   const preview=dump(app);
   contains(preview,command);
-  tap(app,point(preview,"预览任务"));
+  tap(app,point(preview,"预览跨应用任务"));
   await sleep(450);
   const confirm=dump(app);
   contains(confirm,lab);
@@ -124,6 +144,13 @@ async function cross(command) {
 }
 async function returned(expected) {
   await launch();
+  const visible=dump(app);
+  if (visible.some(n=>n.text.includes(expected))) return;
+  // Long instructions can expand the editor and move the latest status below
+  // the fold when the separately installed Lab shortcut is visible.
+  guard(app);
+  input("swipe",450,1450,450,880,490);
+  await sleep(750);
   contains(dump(app),expected);
 }
 await cross("type hello then tap Mark then check Marked");
@@ -193,7 +220,7 @@ console.log("PASS page button remains separate and never approves");
 
 input("swipe",450,400,450,1600,350);
 await sleep(500);
-const sample=point(dump(app),"多步示例  ·  笔记、待办和搜索");
+const sample=await findLocalTool("多步示例  ·  笔记、待办和搜索");
 tap(app,sample);
 await sleep(400);
 const flow=dump(app);
