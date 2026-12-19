@@ -1,0 +1,88 @@
+# Optional experiment, never included in the iOS 17+ standard target.
+include:
+  - path: Signing.yml
+options:
+  deploymentTarget:
+    iOS: "27.0"
+settings:
+  base:
+    IPHONEOS_DEPLOYMENT_TARGET: "27.0"
+packages:
+  CellUseNative:
+    path: ${CELL_USE_ROOT}/Runtime
+  DeviceHubKit:
+    path: ${CELL_USE_ROOT}/.build/devicehub/Packages/DeviceHubKit
+targets:
+  DeviceHubPrivateMedia:
+    type: framework
+    platform: iOS
+    sources:
+      - path: ${CELL_USE_ROOT}/.build/devicehub/Sources/DeviceHubPrivateMedia/DHAVConferenceReceiver.mm
+      - path: ${CELL_USE_ROOT}/.build/devicehub/Sources/DeviceHubPrivateMedia/include
+        headerVisibility: public
+    dependencies:
+      - sdk: Foundation.framework
+      - sdk: QuartzCore.framework
+    settings:
+      base:
+        CLANG_CXX_LANGUAGE_STANDARD: "c++20"
+        CLANG_ENABLE_MODULES: YES
+        CLANG_ENABLE_OBJC_ARC: YES
+        DEFINES_MODULE: YES
+        GENERATE_INFOPLIST_FILE: YES
+        MACH_O_TYPE: staticlib
+        PRODUCT_MODULE_NAME: DeviceHubPrivateMedia
+        SKIP_INSTALL: YES
+  DeviceHubLive:
+    type: library.static
+    platform: iOS
+    sources:
+      - path: ${CELL_USE_ROOT}/.build/devicehub/Sources/DeviceHubLive
+    dependencies:
+      - framework: ${CELL_USE_ROOT}/.build/devicehub/Rust/Artifacts/DeviceHubFFI.xcframework
+        embed: false
+        link: false
+      - target: DeviceHubPrivateMedia
+        link: false
+      - {package: DeviceHubKit, product: DeviceHubCore, link: false}
+      - {package: DeviceHubKit, product: DeviceHubClient, link: false}
+      - {package: DeviceHubKit, product: DeviceHubDiagnostics, link: false}
+      - {package: DeviceHubKit, product: DeviceHubPersistence, link: false}
+      - {package: DeviceHubKit, product: DeviceHubTransport, link: false}
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        DEFINES_MODULE: YES
+        PRODUCT_MODULE_NAME: DeviceHubLive
+        SKIP_INSTALL: YES
+        SWIFT_INSTALL_OBJC_HEADER: NO
+  OpenPocket:
+    type: application
+    platform: iOS
+    settings:
+      base:
+        INFOPLIST_FILE: Host.plist
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) OPENPOCKET_DEVICE_LAB"
+    sources:
+      - path: Host
+      - path: Policy
+      - path: ${CELL_USE_ROOT}/Runtime/Sources/PhoneProbeRouting
+      - path: ${CELL_USE_ROOT}/Licenses/DeviceHub-MIT.txt
+        buildPhase: resources
+      - path: ${CELL_USE_ROOT}/.build/devicehub/Licenses
+        buildPhase: resources
+        type: folder
+    dependencies:
+      - {target: DeviceHubLive, embed: false}
+      - {target: DeviceHubPrivateMedia, embed: false}
+      - framework: ${CELL_USE_ROOT}/.build/devicehub/Rust/Artifacts/DeviceHubFFI.xcframework
+        embed: false
+      - {package: CellUseNative, product: PhoneProbeCore}
+      - {package: CellUseNative, product: CellUseRuntime}
+      - {package: CellUse, product: CellUse}
+      - {package: DeviceHubKit, product: DeviceHubMedia}
+      - {package: DeviceHubKit, product: DeviceHubCore}
+      - {package: DeviceHubKit, product: DeviceHubClient}
+      - {package: DeviceHubKit, product: DeviceHubDiagnostics}
+      - {package: DeviceHubKit, product: DeviceHubPersistence}
+      - {package: DeviceHubKit, product: DeviceHubTransport}

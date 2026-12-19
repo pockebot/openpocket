@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>仅在本人启动开发者验证时发现并连接此 iPhone 已配对的本机服务。</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_remotepairing-pairable-host._tcp</string>
+    <string>_remotepairing._tcp</string>
+    <string>_remotepairing-manual-pairing._tcp</string>
+  </array>
+</dict>
+</plist>
