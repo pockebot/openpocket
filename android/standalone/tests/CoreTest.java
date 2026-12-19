@@ -91,6 +91,17 @@ public final class CoreTest {
         check(!screen.hasResult("12"));
         screen.items.add(new Screen.Item("e4","60","","calc:id/result:1",false,false,false,false));
         check(screen.hasResult("60"));
+        check(Handoff.parse("地图搜索：人民广场").value.equals("人民广场"));
+        check(Handoff.parse("map Hong Kong").map);
+        check(!Handoff.parse("日历草稿 项目复盘").map);
+        check(Handoff.parse("日历草稿 项目复盘").preview().contains("自行保存"));
+        check(Handoff.parse("输入 hello")==null);
+        for (String bad:new String[]{"新建日程：","地图搜索 12345678","地图搜索这里；点击酒店"}) {
+            try {
+                Handoff.parse(bad);
+                throw new AssertionError("expected rejection");
+            } catch (IllegalArgumentException expected) { tests++; }
+        }
         System.out.println("OpenPocket standalone: " + tests + " checks passed");
     }
 }

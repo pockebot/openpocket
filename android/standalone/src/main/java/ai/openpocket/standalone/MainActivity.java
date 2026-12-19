@@ -6,6 +6,8 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.net.Uri;
+import android.provider.CalendarContract;
 import android.graphics.Insets;
 import android.os.Bundle;
 import android.os.Handler;
@@ -94,11 +96,45 @@ public final class MainActivity extends Activity {
             goal.setText("计算 (12+3)*4");
             preview();
         }),10);
+        LinearLayout examples = ui.add(card,ui.stack(true),8);
+        ui.flex(examples,ui.button("地图搜索",PAPER,INK,() -> useSample("地图搜索 人民广场")),1);
+        ui.flex(examples,ui.button("日历草稿",PAPER,INK,() -> useSample("日历草稿 项目复盘")),1);
         state = ui.line(body,"准备就绪",15,TEAL,true,20);
         state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         activity = ui.line(body,"计算器演练会在本机逐键执行，并核对最终结果。",14,GRAY,false,6);
         activity.setTextIsSelectable(true);
         ui.line(body,"任务内容不会保存到日志。语音输入由系统识别服务处理。",12,GRAY,false,22);
+    }
+
+    private void useSample(String text) {
+        goal.setText(text);
+        goal.setSelection(goal.length());
+    }
+
+    private void handoff(Handoff request) {
+        Intent intent;
+        if (request.map) {
+            intent = new Intent(Intent.ACTION_VIEW,Uri.parse("geo:0,0?q=" + Uri.encode(request.value)));
+        } else {
+            intent = new Intent(Intent.ACTION_INSERT,CalendarContract.Events.CONTENT_URI)
+                    .putExtra(CalendarContract.Events.TITLE,request.value);
+        }
+        if (intent.resolveActivity(getPackageManager()) == null) {
+            show("没有找到支持此操作的应用。");
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(request.map?"交给地图搜索？":"创建日历草稿？")
+                .setMessage(request.preview()).setNegativeButton("取消",null)
+                .setPositiveButton("选择应用",(d,w) -> {
+                    try {
+                        startActivity(Intent.createChooser(intent,"选择应用"));
+                        state.setText("已请求系统交接");
+                        activity.setText("实际执行、取消或保存状态请在目标应用中核对。");
+                    } catch (ActivityNotFoundException | SecurityException unavailable) {
+                        show("无法交接，请检查目标应用是否可用。");
+                    }
+                }).show();
     }
 
     private void speech() {
@@ -125,6 +161,11 @@ public final class MainActivity extends Activity {
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(goal.getWindowToken(),0);
         String task = goal.getText().toString().trim();
         try {
+            Handoff nativeAction = Handoff.parse(task);
+            if (nativeAction != null) {
+                handoff(nativeAction);
+                return;
+            }
             Commands.Plan plan = Commands.parse(task);
             if (!plan.isMath() || !plan.open.isEmpty()) {
                 show("内置计算器演练仅支持四则运算。");
