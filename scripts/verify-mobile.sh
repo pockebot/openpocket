@@ -145,7 +145,7 @@ verify_probe() {
 if [[ -d "$dir/ios-probe" ]] || grep -qF 'ios-probe/OpenPocket-iOS-Probe.ipa' "$dir/ACCEPTANCE.md"; then
     verify_probe 6 ios-probe
 fi
-for build in 7 8; do
+for build in 7 8 9; do
     relative="ios-probe/Build$build"
     if [[ -e "$dir/$relative" ]] || grep -qF "$relative/" "$dir/ACCEPTANCE.md"; then
         verify_probe "$build" "$relative"

@@ -16,7 +16,7 @@ const models = new Set(["verified", "failed", "timeout", "unexpected-plan", "wro
 const available = "可使用系统的本机模型，不需要 API 密钥。";
 
 export function argumentsFor([dir, ...args]) {
-  const usage = "Usage: node verify.mjs <receipts> [--build 6|7|8] [--require-vision|--require-ready]";
+  const usage = "Usage: node verify.mjs <receipts> [--build 6|7|8|9] [--require-vision|--require-ready]";
   if (!dir || dir.startsWith("-")) throw Error(usage);
   const parent = basename(dirname(resolve(dir)));
   const inferred = /^Build(\d+)$/.exec(parent)?.[1] ?? (parent === "ios-probe" ? "6" : undefined);
@@ -28,7 +28,7 @@ export function argumentsFor([dir, ...args]) {
     else throw Error(usage);
   }
   build ??= inferred ?? "6";
-  if (!["6", "7", "8"].includes(build) || (inferred && build !== inferred)) throw Error(usage);
+  if (!["6", "7", "8", "9"].includes(build) || (inferred && build !== inferred)) throw Error(usage);
   return { dir, build, mode };
 }
 
@@ -49,12 +49,23 @@ function inspect(record, build) {
   if (build !== "6") {
     assert.ok(variations.every(x => / columns:\S+ rows:\S+/.test(x)), "Missing visual diagnostics");
   }
+  if (build === "9") {
+    const details = record.vision.split("\n").filter(line => /^(device|bundled) /.test(line));
+    assert.equal(details.length, 8);
+    for (const origin of ["device", "bundled"]) {
+      for (const width of [540, 810, 1080, 1620]) {
+        const prefix = origin + " " + width + " ";
+        const [detail] = details.filter(x => x.startsWith(prefix));
+        assert.ok(detail && /^(consistent|rejected)(?: [^\n]*)?$/.test(detail.slice(prefix.length)));
+      }
+    }
+  }
   return { target: record.target, model: record.model,
            vision: record.policy === "verified" && record.reference === "verified" };
 }
 
 export function validate(files, read, build) {
-  assert.ok(["6", "7", "8"].includes(build));
+  assert.ok(["6", "7", "8", "9"].includes(build));
   const self = "self-test-" + build + ".json";
   assert.ok(files.includes(self), "Missing build-specific self-test");
   const tests = read(self);

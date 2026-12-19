@@ -58,7 +58,39 @@ enum PolicyProbe {
                 checks.append("\(w) \(invert ? "light" : "dark") columns:\(d.reason):\(d.missingDigits.joined()) rows:\(row)")
             }
         }
+        // Probe only generated pixels; never capture actual device content.
+        for reference in [false, true] {
+            guard !Task.isCancelled, let bytes = try? image("0", reference: reference),
+                  let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+                  let cg = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return "missing" }
+            for factor in [1.0, 0.75, 0.5, 1.5] {
+                let w = Int(Double(cg.width) * factor), h = Int(Double(cg.height) * factor)
+                guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
+                        bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
+                context.interpolationQuality = .high
+                context.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+                guard let scaled = context.makeImage() else { continue }
+                let status = evidence(scaled, original: cg)
+                checks.append("\(reference ? "bundled" : "device") \(w) \(status)")
+            }
+        }
         return checks.joined(separator: "\n")
+    }
+
+    private static func evidence(_ image: CGImage, original: CGImage) -> String {
+        guard let labels = try? CalculatorLabels.fullLabels(image) else { return "rejected" }
+        let tokens = labels.map { label -> String in
+            let safe = ["AC", "C", "%", "÷", "×", "+", "−", "-", "=", "x", "X"].contains(label.text)
+                || label.text.wholeMatch(of: #/[0-9]{1,2}/#) != nil
+            return "\(safe ? label.text : "?")@\(Int(label.x*100)),\(Int(label.y*100))"
+        }
+        let status: String
+        do {
+            _ = try CalculatorLabels.inspectGlyphs(original, full: labels)
+            status = "consistent"
+        } catch { status = "rejected" }
+        return status + " " + tokens.joined(separator: " ")
     }
 
     static func run(target: String, reference: Bool = false) async -> String {

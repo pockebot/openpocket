@@ -27,7 +27,7 @@ enum CalculatorLabels {
         return request.results ?? []
     }
 
-    private static func fullLabels(_ image: CGImage) throws -> [ScreenText] {
+    static func fullLabels(_ image: CGImage) throws -> [ScreenText] {
         var labels: [ScreenText] = []
         for observation in try recognize(image) {
             let box = observation.boundingBox

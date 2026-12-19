@@ -32,7 +32,7 @@ test("archive path pins build with explicit override only for neutral directorie
   assert.equal(argumentsFor(["some/isolated", "--build", "8", vision]).build, "8");
   assert.throws(() => argumentsFor(["ios-probe/Build8/Acceptance", "--build", "7"]));
   assert.throws(() => argumentsFor(["ios-probe/Acceptance", "--build", "8"]));
-  assert.throws(() => argumentsFor(["ios-probe/Build9/Acceptance"]));
+  assert.throws(() => argumentsFor(["ios-probe/Build10/Acceptance"]));
   assert.throws(() => argumentsFor(["some/isolated", ready, vision]));
 });
 
@@ -76,6 +76,22 @@ test("missing self-test, partial records and cross-build evidence fail closed", 
     mutate(data);
     assert.throws(() => check(data));
   }
+});
+
+test("build 9 requires separate scale diagnostics; a diagnostic match is not a passed run", () => {
+  const data = fixture();
+  data["self-test-9.json"] = data[self];
+  delete data[self];
+  const run = data[filename];
+  run.build = "9";
+  run.policy = "step 0: labels";
+  assert.throws(() => check(data, "9"));
+  for (const width of [540,810,1080,1620]) {
+    for (const set of ["device","bundled"]) run.vision += "\n" + set + " " + width + " consistent 7@15,55";
+  }
+  assert.equal(meetsRequirement(check(data, "9"), vision), false);
+  run.vision = run.vision.replace("device 540", "bundled 540");
+  assert.throws(() => check(data, "9"));
 });
 
 test("archived earlier probes never substitute for the build-6 run", () => {
