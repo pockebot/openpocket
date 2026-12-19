@@ -20,6 +20,16 @@ enum DeviceIntegrationTests {
     }
 
     static func main() async throws {
+        let task = "运行快捷指令 生成卡片 | 你好 &input=clipboard#x+y"
+        let link = DeviceIntegration.parse(task)?.url
+        let query = link.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems
+        precondition(query == [
+            URLQueryItem(name: "name", value: "生成卡片"), URLQueryItem(name: "input", value: "text"),
+            URLQueryItem(name: "text", value: "你好 &input=clipboard#x+y")
+        ])
+        precondition(DeviceIntegration.preview(task)?.contains("你好 &input=clipboard#x+y") == true)
+        precondition(!DeviceIntegration.supports("运行快捷指令 名称 | "))
+        precondition(!DeviceIntegration.supports("运行快捷指令 名称 | a | b"))
         for place in ["上海博物馆", "B+C / #4", "A&B?input=clipboard", "%26x-success%3Dfoo"] {
             checkLink("在地图搜索 " + place, "https", "maps.apple.com", "q", place)
             checkLink("导航到 " + place, "https", "maps.apple.com", "daddr", place)

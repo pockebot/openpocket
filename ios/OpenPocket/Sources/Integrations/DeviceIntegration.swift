@@ -6,7 +6,7 @@ enum DeviceIntegration {
     enum Command: Equatable {
         case calculate(String, copyExpression: Bool)
         case map(String, directions: Bool)
-        case shortcut(String)
+        case shortcut(String, input: String? = nil)
         case reminder(Int, String)
         case event(Date, String)
 
@@ -26,8 +26,9 @@ enum DeviceIntegration {
             case .map(let query, let directions):
                 let action = directions ? "预览前往目的地的路线" : "搜索地点"
                 return "将「\(query)」交给 Apple 地图\(action)。不会自动开始导航。"
-            case .shortcut(let name):
-                return "运行已有快捷指令「\(name)」。其内容由你管理，可能改变数据；请先在快捷指令中检查。"
+            case .shortcut(let name, let input):
+                let payload = input.map { "\n传入以下文字：\n\($0)" } ?? ""
+                return "运行已有快捷指令「\(name)」。其内容由你管理，可能改变数据或联网；请先在快捷指令中检查。" + payload
             case .reminder(let seconds, let body):
                 return "\(seconds) 秒后发送本机通知「\(body)」。通知内容可能显示在锁屏上。"
             case .event(let date, let title):
@@ -45,13 +46,17 @@ enum DeviceIntegration {
             case .map(let query, let directions):
                 prefix = "https://maps.apple.com/?" + (directions ? "daddr=" : "q=")
                 input = query
-            case .shortcut(let name):
+            case .shortcut(let name, _):
                 prefix = "shortcuts://run-shortcut?name="
                 input = name
             default: return nil
             }
             let unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
             guard let encoded = input.addingPercentEncoding(withAllowedCharacters: unreserved) else { return nil }
+            if case .shortcut(_, let text?) = self {
+                guard let value = text.addingPercentEncoding(withAllowedCharacters: unreserved) else { return nil }
+                return URL(string: prefix + encoded + "&input=text&text=" + value)
+            }
             return URL(string: prefix + encoded)
         }
     }
@@ -97,7 +102,12 @@ enum DeviceIntegration {
                 return .calculate(value, copyExpression: false)
             case "在地图搜索", "地图搜索", "导航到":
                 return .map(value, directions: key == "导航到")
-            case "运行快捷指令": return .shortcut(value)
+            case "运行快捷指令":
+                let pieces = value.components(separatedBy: " | ").map { $0.trimmingCharacters(in: .whitespaces) }
+                guard !pieces.contains(where: { $0.isEmpty || $0.contains("|") }), pieces.count <= 2 else {
+                    return nil
+                }
+                return .shortcut(pieces[0], input: pieces.count == 2 ? pieces[1] : nil)
             case "计时", "倒计时":
                 return seconds(value).map { .reminder($0, "计时结束") }
             case "新建日程", "添加日程": return event(value)
