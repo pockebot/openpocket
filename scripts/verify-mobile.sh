@@ -31,9 +31,23 @@ while IFS= read -r entry; do
     [[ "$entry" == Payload/OpenPocket.app/* && "$entry" != *'..'* ]]
     unzip -p "$ipa" "$entry" | cmp - "$dir/ios/$entry"
 done <<<"$entries"
-[[ $(plutil -extract failedTests raw "$dir/ios/Acceptance/summary.json") == 0 ]]
-[[ $(plutil -extract skippedTests raw "$dir/ios/Acceptance/summary.json") == 0 ]]
-[[ $(plutil -extract passedTests raw "$dir/ios/Acceptance/summary.json") == 9 ]]
+summary="$dir/ios/Acceptance/summary.json"
+[[ $(plutil -extract result raw "$summary") == Passed ]]
+[[ $(plutil -extract failedTests raw "$summary") == 0 ]]
+[[ $(plutil -extract skippedTests raw "$summary") == 0 ]]
+case $(plutil -extract CFBundleVersion raw "$app/Info.plist") in
+    1) tests=9 ;;
+    2) tests=10 ;;
+    *) echo "Unknown iOS acceptance build." >&2; exit 1 ;;
+esac
+[[ $(plutil -extract passedTests raw "$summary") == "$tests" ]]
+[[ $(plutil -extract totalTestCount raw "$summary") == "$tests" ]]
 read -r sha _ < <(shasum -a 256 "$apk")
 grep -qF "$sha" "$dir/android/Acceptance/README.md"
-shasum -a 256 "$apk" "$ipa"
+for file in OpenPocket-Android.apk ios/OpenPocket-iOS.ipa; do
+    read -r hash _ < <(shasum -a 256 "$dir/$file")
+    grep -Fx "$hash  $file" "$dir/ACCEPTANCE.md" || {
+        echo "No matching acceptance digest for $file." >&2
+        exit 1
+    }
+done
