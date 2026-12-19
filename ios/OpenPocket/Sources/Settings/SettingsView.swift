@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var errorMessage: String?
     @State private var needsClearConfirmation = false
     @State private var saved = false
+    @State private var showAcceptance = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -23,6 +24,15 @@ struct SettingsView: View {
                     Text("iOS 不允许这个应用直接读取或点击其他应用的界面。打开链接或调用快捷指令后，请在目标应用中确认结果。")
                 }
                 .font(.subheadline)
+
+                Section {
+                    Button {
+                        showAcceptance = true
+                    } label: {
+                        Label("本机自检", systemImage: "checkmark.shield")
+                    }
+                    .accessibilityIdentifier("settings.acceptance")
+                }
 
                 if let warning = settings.readFailure {
                     Section {
@@ -76,6 +86,7 @@ struct SettingsView: View {
                     Text("保存不会发送请求。只有本机无法处理单个指令且你再次同意，才会把该句文字交给模型。模型服务可能收费，请勿发送个人敏感信息。")
                 }
             }
+            .sheet(isPresented: $showAcceptance) { AcceptanceView() }
             .navigationTitle("设置与隐私")
             .navigationBarTitleDisplayMode(.inline)
             .scrollDismissesKeyboard(.interactively)
