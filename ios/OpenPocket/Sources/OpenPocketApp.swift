@@ -11,7 +11,15 @@ struct OpenPocketApp: App {
             if ProcessInfo.processInfo.arguments.contains("--openpocket-acceptance") {
                 AcceptanceView()
             } else {
+                #if OPENPOCKET_OFFLINE_PROBE
+                if let id = ProbeView.requestID {
+                    ProbeView(id: id)
+                } else {
+                    PocketHome()
+                }
+                #else
                 PocketHome()
+                #endif
             }
         }
     }
