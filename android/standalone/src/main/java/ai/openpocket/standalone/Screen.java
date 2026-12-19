@@ -93,7 +93,7 @@ final class Screen {
         for (Item item:items) {
             if (item.clickable || item.editable
                     || !item.identity.matches("(?i)[^:]+:id/(result|result_final|result_preview|result_view):.*")) continue;
-            String t=Safety.normalized(item.label()).replace('−','-');
+            String t=Arithmetic.narrow(item.label()).trim().replace('−','-');
             if (t.equals(result) || t.equals("="+result) || t.equals("= "+result)) return true;
         }
         return false;
@@ -101,8 +101,8 @@ final class Screen {
 
     private static boolean same(String raw, String target, boolean math) {
         if (raw.isEmpty()) return false;
-        String s = Safety.normalized(raw);
-        if (s.equals(Safety.normalized(target))) return true;
+        String s = math ? Arithmetic.narrow(raw).trim().toLowerCase(java.util.Locale.ROOT) : Safety.normalized(raw);
+        if (s.equals(math?target:Safety.normalized(target))) return true;
         if (math) switch (target) {
             case "×": return s.matches("[*x]|multiply|times|乘|乘以");
             case "÷": return s.matches("/|divide|除|除以");

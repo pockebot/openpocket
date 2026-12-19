@@ -2,7 +2,6 @@ package ai.openpocket.standalone;
 
 import java.math.BigDecimal;
 import java.math.MathContext;
-import java.text.Normalizer;
 
 /** Calculator input is parsed, never evaluated as JavaScript or forwarded to a shell. */
 final class Arithmetic {
@@ -10,8 +9,20 @@ final class Arithmetic {
     private int index;
     private Arithmetic(String source) { this.source = source; }
 
+    // Width variants only: compatibility normalization would silently change 2² into 22.
+    static String narrow(String text) {
+        StringBuilder converted=new StringBuilder(text.length());
+        for (int i=0;i<text.length();i++) {
+            char c=text.charAt(i);
+            if (c=='\u3000') c=' ';
+            else if (c>='\uff01' && c<='\uff5e') c=(char)(c-0xfee0);
+            converted.append(c);
+        }
+        return converted.toString();
+    }
+
     static String normalize(String text) {
-        String input = Normalizer.normalize(text, Normalizer.Form.NFKC);
+        String input = narrow(text).trim();
         if (input.matches("(?s).*[0-9.]\\s+[0-9.].*")) return "";
         return input
                 .replaceFirst("(?i)^(计算一下|算一下|算算|计算|算|calculate|compute)", "")
