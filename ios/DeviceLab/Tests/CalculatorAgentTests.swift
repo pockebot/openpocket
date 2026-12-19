@@ -116,6 +116,7 @@ enum CalculatorAgentTests {
                               ScreenText("9:41", x: 0.15, y: 0.045)]
         guard let screen = CalculatorScreen.detect(labels) else { preconditionFailure("Invalid grid fixture") }
         try CalculatorLabels.check(labels, screen: screen, aspect: 0.46)
+        try groupedKeys(labels, screen: screen)
         for extra in [ScreenText("Contacts", x: 0.5, y: 0.04), ScreenText("Save", x: 0.853, y: 0.773),
                       ScreenText("AC", x: 0.148, y: 0.449), ScreenText("0", x: 0.383, y: 0.881),
                       ScreenText("=", x: 0.85, y: 0.54), ScreenText("7", x: .nan, y: 0.55)] {
@@ -124,6 +125,54 @@ enum CalculatorAgentTests {
                 preconditionFailure("Unexpected or misplaced label accepted")
             } catch is CalculatorAgent.Rejection {}
         }
+    }
+
+    static func groupedKeys(_ labels: [ScreenText], screen: CalculatorScreen) throws {
+        let boxes = labels.prefix(9).map {
+            CGRect(x: $0.x - 0.03, y: 1 - $0.y - 0.02, width: 0.06, height: 0.04)
+        }
+        func split(_ text: String, _ line: CGRect, _ glyphs: [CGRect]) throws -> [ScreenText] {
+            var iterator = glyphs.makeIterator()
+            return try CalculatorLabels.expand(text, in: line) { range in
+                precondition(text[range].count == 1 && text[range] != " ")
+                return iterator.next()
+            }
+        }
+        var expanded = Array(labels.dropFirst(9))
+        for (row, text) in ["7 8 9", "456", "1  2 3"].enumerated() {
+            let glyphs = Array(boxes[(row * 3)...(row * 3 + 2)])
+            expanded += try split(text, glyphs[0].union(glyphs[2]), glyphs)
+        }
+        precondition(expanded.count == labels.count)
+        try CalculatorLabels.check(expanded, screen: screen, aspect: 0.46)
+        let pair = try split("89", boxes[1].union(boxes[2]), [boxes[1], boxes[2]])
+        try CalculatorLabels.check([labels[0]] + pair + labels.dropFirst(3), screen: screen, aspect: 0.46)
+        let display = try split("77", CGRect(x: 0.74, y: 0.61, width: 0.2, height: 0.1), [])
+        precondition(display.count == 1 && display[0].text == "77")
+
+        let row = Array(boxes.prefix(3)), line = boxes[0].union(boxes[2])
+        let invalid: [(String, [CGRect])] = [
+            ("789", [boxes[0], boxes[1]]), // missing character box
+            ("789", [boxes[0], boxes[0], boxes[2]]),
+            ("789", [boxes[1], boxes[0], boxes[2]]),
+            ("789", [boxes[0], boxes[1], boxes[5]]),
+            ("789", [boxes[0], boxes[1], .zero]),
+            ("789", [line, line, line]),
+            ("789", [boxes[0], boxes[0].offsetBy(dx: 0.03, dy: 0), boxes[2]]),
+            ("789", [boxes[0], boxes[1].offsetBy(dx: 0.08, dy: 0), boxes[2]]),
+            ("798", row), ("456", row), ("7 9", row), ("7 8+", row), ("７８９", row)
+        ]
+        for (text, glyphs) in invalid {
+            do {
+                let parts = try split(text, line, glyphs)
+                try CalculatorLabels.check(parts + labels.dropFirst(3), screen: screen, aspect: 0.46)
+                preconditionFailure("Ambiguous or misplaced grouped keys accepted")
+            } catch is CalculatorAgent.Rejection {}
+        }
+        do {
+            try CalculatorLabels.check(labels + pair, screen: screen, aspect: 0.46)
+            preconditionFailure("Duplicate OCR cell accepted")
+        } catch is CalculatorAgent.Rejection {}
     }
 
     static func invalidTransitions() async throws {

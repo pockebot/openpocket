@@ -29,9 +29,42 @@ enum CalculatorLabels {
             guard let token = observation.topCandidates(1).first, token.confidence >= 0.7 else {
                 throw CalculatorAgent.Rejection.labels
             }
-            labels.append(ScreenText(token.string, x: box.midX, y: 1 - box.midY))
+            labels += try expand(token.string, in: box) { range in
+                try? token.boundingBox(for: range)?.boundingBox
+            }
         }
         try check(labels, screen: screen, aspect: Double(image.width) / Double(image.height))
+    }
+
+    /// Vision can group neighboring keys in a single line. Never infer their
+    /// centers from the line width; each key must have its own measured box.
+    /// Boxes arrive in Vision's bottom-left coordinates. The display (including
+    /// "77") and status bar stay intact for the independent checks below.
+    static func expand(_ text: String, in line: CGRect,
+                       characterBox: (Range<String.Index>) -> CGRect?) throws -> [ScreenText] {
+        let y = 1 - line.midY
+        let digits = text.filter { $0 != " " }
+        guard y > 0.42, digits.count > 1, digits.allSatisfy({ $0.isASCII && $0.isNumber }) else {
+            return [ScreenText(text, x: line.midX, y: y)]
+        }
+        guard ["789", "456", "123"].contains(where: { $0.contains(digits) }),
+              line.width > 0, line.height > 0, line.minX >= 0, line.maxX <= 0.78,
+              line.minY >= 0.06, line.maxY <= 0.58 else { throw CalculatorAgent.Rejection.labels }
+        var result: [ScreenText] = []
+        var previousRight: CGFloat = -1
+        for index in text.indices where text[index] != " " {
+            guard let box = characterBox(index..<text.index(after: index)),
+                  box.width > 0, box.width <= 0.145, box.height > 0, box.height <= 0.065,
+                  box.minX > previousRight, abs(box.midY - line.midY) <= 0.02,
+                  line.insetBy(dx: -0.005, dy: -0.005).contains(box) else {
+                throw CalculatorAgent.Rejection.geometry
+            }
+            result.append(ScreenText(String(text[index]), x: box.midX, y: 1 - box.midY))
+            previousRight = box.maxX
+        }
+        // check(_:screen:aspect:) still validates each digit's expected cell
+        // and rejects repeats across all observations, grouped or otherwise.
+        return result
     }
 
     static func check(_ labels: [ScreenText], screen: CalculatorScreen, aspect: Double) throws {
