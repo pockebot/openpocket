@@ -59,8 +59,12 @@ final class ModelClient {
         JSONArray messages=new JSONArray()
                 .put(new JSONObject().put("role","system").put("content",RULES))
                 .put(new JSONObject().put("role","user").put("content",payload));
+        // OpenAI's modern Chat Completions surface counts reasoning in this cap.
+        // Keep the legacy key for compatible non-OpenAI endpoints that require it.
+        boolean modern = "api.openai.com".equalsIgnoreCase(config.endpoint.getHost())
+                || config.model.startsWith("gpt-5") || config.model.startsWith("gpt-6");
         return new JSONObject().put("model",config.model).put("messages",messages)
-                .put("stream",false).put("max_tokens",320).toString();
+                .put("stream",false).put(modern?"max_completion_tokens":"max_tokens",320).toString();
     }
 
     void cancel() {

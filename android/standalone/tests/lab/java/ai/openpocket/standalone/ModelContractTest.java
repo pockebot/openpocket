@@ -30,6 +30,13 @@ public final class ModelContractTest {
         check(body.contains("Mark") && !body.contains("private-editor-text")
                 && !body.contains("password") && !body.contains(config.key));
         check(new JSONObject(body).getJSONArray("messages").length()==2);
+        check(new JSONObject(body).getInt("max_tokens")==320);
+        for (String url : new String[]{"https://api.openai.com/v1","https://example.invalid/v1"}) {
+            ModelConfig modern=new ModelConfig(url,"gpt-5.4-mini","test-only","tap Mark");
+            JSONObject request=new JSONObject(new ModelClient(modern,screen,Collections.emptyList()).body());
+            check(request.getInt("max_completion_tokens")==320 && !request.has("max_tokens"));
+            check(!request.getBoolean("stream") && !request.toString().contains(modern.key));
+        }
         String tap="{\"type\":\"tap_element\",\"elementId\":\"e1\"}";
         String valid="{\"actions\":["+tap+"]}";
         check(client.decode(reply(valid,"stop")).step.value.equals("Mark"));
