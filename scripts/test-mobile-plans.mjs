@@ -15,6 +15,8 @@ const cases = [
   ["🧭 English", 'note "Park A" / B; task Meet at 9; calc 0.1+0.2; search Park',
     ['NOTE "Park A" / B', "TODO Meet at 9", "CALCULATE 0.3", "SEARCH Park"]],
   ["全角", "计算 （１２加３）×４；计算 ８除以２", ["CALCULATE 60", "CALCULATE 4"]],
+  ["正文中的提醒", "记笔记 5分钟后提醒我 喝水；添加待办 晚饭后提醒我散步；搜索 后提醒我",
+    ["NOTE 5分钟后提醒我 喝水", "TODO 晚饭后提醒我散步", "SEARCH 后提醒我"]],
   ["八步", "笔记 a；".repeat(8), Array(8).fill("NOTE a")],
   ["过多步骤", "笔记 a；".repeat(9), ["REJECT"]],
   ["除零", "笔记 不应部分写入；计算 4/0", ["REJECT"]],
