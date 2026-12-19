@@ -8,7 +8,26 @@
 
 实验只实现一次有界的 `0 → 7 → 77` 流程。控制器不接受外部脚本、坐标、远程命令或模型指令。授权后仅在短暂的后台时间内消费本次流，按完整数字键盘、界面文字、读数、尺寸和会话序号核对，最多两次点击 7。每步都需新的画面，最终看到 77 才报告已验证。失去输入流、超时或切回立即停止；画面不入日志、不上传。**没有可信的前台 bundle ID**，画面匹配无法证明应用身份；不要在含个人内容、系统弹窗、敏感通知或有相似布局的页面上使用。仍需本人在计算器中核对。
 
-## 构建层级
+## 单包控制版：已用 Xcode 26.6 编译，尚未真机验证
+
+0.3.0 (3) 的主程序内包含真实 CellUseRuntime、画面接收、原生输入适配与控制器，扩展在同一包的 `PlugIns/PocketTunnel.appex`。兼容构建使用 iOS 26.5 SDK；**只在运行 iOS 27 及以上的设备显示「手机控制」首屏**。这条非上游构建路径不证明 iOS 27.4 上的开发者服务或私有接口兼容。安装过 0.2.3 (2) 的设备仍是标准版，升级系统不会改变已装的二进制。
+
+本机固定依赖保留在 `ios/DeviceLab/.build/cell-use`（不进 Git）。需已有 Xcode 26.6、Node.js、XcodeGen、Python 3、Git、Rust stable 的 aarch64-apple-ios 目标及锁定的 Cargo 缓存。从仓库根目录执行：
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash ios/DeviceLab/Compat/build.sh unsigned
+```
+
+脚本校验已准备的上游源码和补丁，离线编译 ARM64 Rust 库，在全新目录生成独立 Swift 包，显式注入真实会话/钥匙串实现以替代依赖宏，适配类型化错误、内存所有权与路由闭包。只编译设备所需模块；不改系统 Xcode、上游清单、签名策略或现有 App。工作目录及 App 路径在输出中。每次保留约 0.9 GiB 的可复建目录，开始前至少保留 45 GiB 可用空间。多个构建模式会重新生成同名工程，请勿并发。未签名产物**不能安装**。
+
+### 续接签名与验收
+
+1. 由团队 Account Holder 在 [开发者账户](https://developer.apple.com/account/) 审阅处理新版协议。确认账号有权为这两个标识配置 Network Extension；主应用和内嵌扩展都需要匹配的开发描述文件及 Packet Tunnel 权限。不要提供密码、验证码或配对记录。
+2. 用上面的命令将 `unsigned` 换成 `sign '<团队ID>'` 使用已有描述文件；**仅在团队授权更新描述文件时**改用 `provision '<团队ID>'`。后者会调用 Xcode 自动签名服务。两者均不安装 App。要求构建成功、两份签名和两份描述文件都通过 `Compat/verify.sh`；权限失败不能改装普通版或无签名版冒充通过。
+3. 在已授权 iPhone 同意覆盖同标识标准版后，通过 Xcode 安装本次构建打印出的签名 App。检查开发者服务已准备好。本人确认本地 VPN、局域网及本机配对；无需外部 VPN App。不要接入其他控制器。启用本机 VPN 可能影响已有连接。
+4. 保持手机解锁、竖屏，清空系统计算器，返回 OpenPocket「手机控制」，等待本机画面和输入就绪。确认一次性测试后立即切回计算器，保持画面干净，不再手动点击。只有观察到真实计算器从 0 到 7 再到 77、返回后显示核对成功，且执行期间无电脑代控，才记录本项通过。画面有误或结果不确定就停止；不要自动重试。
+
+## 上游构建与结构检查
 
 使用 [cell-use 0.1.0-alpha.2](https://github.com/Raynan00/cell-use/releases/tag/0.1.0-alpha.2)（`e2e9b7aab1d84741396a11d5ec0a1c218f222e8c`）；核对其固定的 [原生运行时](https://github.com/Raynan00/cell-use/blob/0.1.0-alpha.2/Docs/runtime-integration.md) 和 [本地隧道](https://github.com/Raynan00/cell-use/blob/0.1.0-alpha.2/Docs/embedded-tunnel.md)。组件分别提供 agent 接口、隧道、DeviceHub 会话；根 Swift 包单独使用并不能控制手机。随包保留其 Apache-2.0 LICENSE、NOTICE、第三方声明、DeviceHub 和 idevice MIT 许可证等。上游包含非公开媒体桥接，不能视作 Apple 支持的公开控制 API 或商店上架保证。
 
@@ -22,7 +41,7 @@ bash ios/DeviceLab/build.sh signing '<开发团队ID>'
 
 - 第一个命令把合成画面送入实际的 OCR、`CalculatorAgent` 和固定版本的 `PhoneActionRunner`，确认第三次观察才结束。送达回执是模拟的，测试中会分支验证回执失败、迟到、重复和超时后不重试。该命令禁止测试进程联网，不连接设备。
 - `check` 只编译不签名的主应用和扩展结构；`signing` 检查两个目标是否能使用现有团队配置签名。两者不包含 iOS 27 输入运行时，**不要当成交付 App 安装**。
-- 完整构建需要 [Xcode 27](https://developer.apple.com/documentation/Xcode-Release-Notes/xcode-27-release-notes)、Swift 6.4、Rust 的 arm64 iOS 和 iOS Simulator 目标、Python 3、Git、ripgrep 和固定的原生依赖。预先审阅并批准依赖获取，保留足够磁盘，然后运行 `DEVELOPER_DIR=/Applications/Xcode-27.app/Contents/Developer bash ios/DeviceLab/build.sh native`。此命令会按上游清单取得依赖，先构建并验证 XCFramework，再生成工程。追加已有团队 ID 才签名。若 Xcode 要求审核 Swift 宏或新条款，必须由有权限的人完成，禁止跳过。
+- 上游原始清单的构建需要 [Xcode 27](https://developer.apple.com/documentation/Xcode-Release-Notes/xcode-27-release-notes)、Swift 6.4、Rust 的 arm64 iOS 和 iOS Simulator 目标、Python 3、Git、ripgrep 和固定的原生依赖。预先审阅并批准依赖获取，保留足够磁盘，然后运行 `DEVELOPER_DIR=/Applications/Xcode-27.app/Contents/Developer bash ios/DeviceLab/build.sh native`。此命令会按上游清单取得依赖，先构建并验证 XCFramework，再生成工程。追加已有团队 ID 才签名。若 Xcode 要求审核 Swift 宏或新条款，必须由有权限的人完成，禁止跳过。
 - Xcode 26 不能作为完整运行时的验收依据。自动化测试、类型检查与无签名构建成功均不等于真机验收。保留原版安装路径，未知状态不要自动重试输入。
 
 ## 本地底层接口复验（可选）
