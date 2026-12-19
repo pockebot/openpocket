@@ -118,6 +118,10 @@ enum CalculatorAgentTests {
         let grid = try CalculatorLabels.check(labels, screen: screen, aspect: 0.46)
         precondition(grid.count == 10)
         for number in 10...99 {
+            if [1, 6].contains(number / 10) {
+                precondition(CalculatorPlan(String(number)) == nil)
+                continue
+            }
             guard let plan = CalculatorPlan(String(number)) else { preconditionFailure("Valid target refused") }
             precondition(plan.readings == ["0", String(number / 10), String(number)])
             precondition(plan.second == String(number % 10))
@@ -253,7 +257,51 @@ enum CalculatorAgentTests {
         try await reject(observation(seven, index: 1, run: frame.frame.runID), agent: agent, expected: .ended)
     }
 
+    /// Optional coverage sweep. Never call a transport or retry an input.
+    /// Distinguish an OCR refusal from an incorrect or missing decision.
+    static func sweep() async throws {
+        var stopped = [String]()
+        var excluded = 0
+        for number in 10...99 {
+            guard let plan = CalculatorPlan(String(number)) else {
+                precondition([1, 6].contains(number / 10))
+                excluded += 1
+                continue
+            }
+            let agent = CalculatorAgent(plan: plan)
+            let id = UUID()
+            for (step, value) in plan.readings.enumerated() {
+                let png = value == "0" ? zero : CalculatorFixture(display: value).png()
+                let frame = observation(png, index: step, run: id)
+                do {
+                    let decision = try await agent.nextAction(for: frame)
+                    switch (step, decision.action) {
+                    case (0...1, .tap(let x, let y)):
+                        let digit = step == 0 ? number / 10 : number % 10
+                        let column = digit == 0 ? 1 : (digit - 1) % 3
+                        let row = digit == 0 ? 3 : 2 - (digit - 1) / 3
+                        precondition(abs(x - (0.148 + 0.235 * Double(column))) < 0.02)
+                        precondition(abs(y - (0.557 + 0.108 * Double(row))) < 0.02)
+                    case (2, .finish): break
+                    default: preconditionFailure("Unexpected action for synthetic target \(number)")
+                    }
+                } catch let rejection as CalculatorAgent.Rejection {
+                    stopped.append("\(number)@\(step):\(rejection)")
+                    try await reject(frame, agent: agent, expected: .ended)
+                    break
+                }
+            }
+        }
+        precondition(excluded == 20)
+        print("Synthetic Vision plans: \(70 - stopped.count)/70 completed, \(excluded) blocked before input. Refusals: \(stopped)")
+        if !stopped.isEmpty { exit(1) }
+    }
+
     static func main() async throws {
+        if CommandLine.arguments.dropFirst().elementsEqual(["--sweep"]) {
+            try await sweep()
+            return
+        }
         try await successfulRun()
         try await invalidFrames()
         try await invalidScreens()

@@ -9,8 +9,11 @@ import UniformTypeIdentifiers
 struct CalculatorPlan: Equatable, Sendable {
     let digits: String
     static let demo = CalculatorPlan("77")!
+    // On the reference screen, Vision missed standalone 1 and 6; cropping
+    // could even turn a 6 into a confident 9. Reject before either tap.
+    static let allowedTens = ["2", "3", "4", "5", "7", "8", "9"]
     init?(_ text: String) {
-        guard text.utf8.count == 2, text.first != "0",
+        guard text.utf8.count == 2, Self.allowedTens.contains(String(text.prefix(1))),
               text.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
         digits = text
     }

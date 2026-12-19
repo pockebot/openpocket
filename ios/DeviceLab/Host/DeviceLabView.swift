@@ -27,7 +27,7 @@ struct DeviceLabView: View {
                         Picker("十位 · 第一次点按", selection: Binding(
                             get: { model.tens }, set: { model.select(tens: $0, ones: model.ones) }
                         )) {
-                            ForEach(1...9, id: \.self) { Text(String($0)).tag(String($0)) }
+                            ForEach(CalculatorPlan.allowedTens, id: \.self) { Text($0).tag($0) }
                         }
                         .accessibilityIdentifier("lab.tens")
                         Picker("个位 · 第二次点按", selection: Binding(
@@ -36,6 +36,9 @@ struct DeviceLabView: View {
                             ForEach(0...9, id: \.self) { Text(String($0)).tag(String($0)) }
                         }
                         .accessibilityIdentifier("lab.ones")
+                        Text("首位 1 和 6 在画面复核中不稳定，暂不支持。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                     HStack(spacing: 12) {
                         if model.phase.isWaiting { ProgressView() }
