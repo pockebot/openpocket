@@ -2,6 +2,8 @@
 
 这是一个在手机中执行的 Java 应用，版本 0.2.0（3），包名 `ai.openpocket.standalone`，Android 11+（minSdk 30，targetSdk 36）。不需要电脑、ADB、root、专用输入法或常驻远程控制端。原有桌面版的驱动程序不随 APK 分发。测试签名仅用于内部验收。
 
+Android 11 是安装下限，Android 16 是目标版本，不需要升级到 16。已用同一 APK 在 Android 14、16 模拟器验证跨应用输入和点按；这不代表所有版本、厂商或设备策略都已实测。Android 13 及以上侧载后可能出现[受限设置](https://support.google.com/android/answer/12623953?hl=zh-Hans)，不允许无障碍服务时仍可使用本机功能。
+
 ## 首次运行：操作另一款应用
 
 1. 用系统安装器安装 **OpenPocket.apk**，无需安装 TestLab。首页显示「操作其他应用」，以及本机服务的实际连接状态。仅在你理解并接受权限范围时，点「无障碍未连接 · 查看开启步骤」→「前往设置」，在系统界面亲自启用 OpenPocket。若设备限制此设置，请遵守设备政策，继续使用下方无需权限的功能。
@@ -49,6 +51,8 @@ bash android/standalone/test-core.sh
 bash android/standalone/test-skills.sh
 bash android/standalone/build.sh
 ```
+
+可选：用本机已有 Android SDK Command-line Tools 和兼容 JDK（本次为 21）执行 `bash android/standalone/build.sh --lint`。它离线编译当前源码，按原始清单检查 NewApi、InlinedApi、DiscouragedPrivateApi、PrivateApi，不签名、不替换 APK。静态检查不能替代 Android 11 真机测试。
 
 产物：`android/standalone/build/OpenPocket.apk`。首次构建会生成项目私有的 `.test-signing/standalone.p12` 测试签名，不能作为生产凭据；保留该文件才能用同一签名覆盖安装。构建目录和密钥均被 Git 忽略。APK 不包含 JNI 原生库，无需按 CPU 架构拆包。
 

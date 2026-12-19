@@ -11,9 +11,9 @@ if [[ ! -r "$jar" || ! -x "$bt/aapt2" ]]; then
   exit 1
 fi
 case "${1:-}" in
-  "") source_dir=src/main; java_dir=src/main/java; pkg=ai/openpocket/standalone; apk=OpenPocket ;;
+  ""|--lint) source_dir=src/main; java_dir=src/main/java; pkg=ai/openpocket/standalone; apk=OpenPocket ;;
   --fixture) source_dir=tests/lab; java_dir=tests/lab/java; pkg=ai/openpocket/standalone/lab; apk=TestLab ;;
-  *) echo "Usage: bash build.sh [--fixture]" >&2; exit 1 ;;
+  *) echo "Usage: bash build.sh [--fixture | --lint]" >&2; exit 1 ;;
 esac
 [[ ! -L build && ! -L .test-signing && ! -L build/"$apk".apk ]] || exit 1
 mkdir -p build .test-signing
@@ -33,6 +33,15 @@ fi
   --java "$work/gen" --auto-add-overlay "$work/res.zip"
 javac --release 11 -encoding UTF-8 -classpath "$jar" -d "$work/classes" \
   "$java_dir/$pkg"/*.java "$work/gen/$pkg/R.java" ${extra[@]+"${extra[@]}"}
+if [[ ${1:-} == --lint ]]; then
+  # Use fresh classes and the production manifest (minSdk 30). Do not sign
+  # or replace the APK when checking API compatibility.
+  lint="$sdk/cmdline-tools/latest/bin/lint"
+  [[ -x "$lint" ]] || { echo "Requires installed Android SDK command-line tools (lint)." >&2; exit 1; }
+  exec "$lint" --offline --check NewApi,InlinedApi,DiscouragedPrivateApi,PrivateApi \
+    --exitcode --sdk-home "$sdk" --compile-sdk-version 36 --java-language-level 11 \
+    --classpath "$PWD/$work/classes" --sources "$PWD/$java_dir" "$source_dir"
+fi
 jar cf "$work/classes.jar" -C "$work/classes" .
 "$bt/d8" --output "$work/dex" --lib "$jar" --min-api 30 "$work/classes.jar"
 zip -q -j "$work/base.apk" "$work/dex/classes.dex"
