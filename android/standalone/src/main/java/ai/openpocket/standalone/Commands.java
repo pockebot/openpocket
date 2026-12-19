@@ -25,7 +25,7 @@ final class Commands {
         String title() {
             switch (kind) {
                 case TAP: return "点击「" + value + "」";
-                case TYPE: return "输入 " + value.length() + " 个字符";
+                case TYPE: return "输入「" + value + "」";
                 case SCROLL_DOWN: return "向下浏览";
                 case SCROLL_UP: return "向上浏览";
                 case CHECK: return "检查「" + value + "」";

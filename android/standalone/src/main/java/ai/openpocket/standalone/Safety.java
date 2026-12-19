@@ -24,6 +24,11 @@ final class Safety {
     static boolean blockedPackage(String pkg) {
         return pkg == null || pkg.isEmpty() || BLOCKED_PACKAGE.matcher(normalized(pkg)).find();
     }
+    static boolean calculator(String pkg) {
+        return pkg.equals("com.google.android.calculator") || pkg.equals("com.android.calculator2")
+                || pkg.equals("com.android.calculator") || pkg.equals("com.sec.android.app.popupcalculator")
+                || pkg.equals("com.miui.calculator") || pkg.equals("com.huawei.calculator");
+    }
     static boolean sensitive(String s) {
         String clean = normalized(s);
         return SENSITIVE.matcher(clean).find() || PRIVATE.matcher(clean).find();

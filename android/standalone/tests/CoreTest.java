@@ -14,6 +14,12 @@ public final class CoreTest {
             tests++;
         }
     }
+    static void noMatch(Screen screen, Commands.Step step) {
+        try {
+            screen.resolve(step,false);
+            throw new AssertionError("unexpected candidate");
+        } catch (IllegalArgumentException expected) { tests++; }
+    }
     public static void main(String[] args) {
         Commands.Plan math = Commands.parse("请帮我计算 (12+3)*4");
         check(math.result.equals("60"));
@@ -33,7 +39,12 @@ public final class CoreTest {
         check(flow.steps.get(0).value.equals("计时器"));
         check(flow.steps.get(1).kind==Commands.Kind.SCROLL_DOWN);
         check(flow.steps.get(2).kind==Commands.Kind.CHECK);
-        check(Commands.parse("输入 hello world 再点击查找").steps.get(0).title().equals("输入 11 个字符"));
+        check(Commands.parse("输入 hello world 再点击查找").steps.get(0).title().equals("输入「hello world」"));
+        check(Safety.calculator("com.android.calculator2"));
+        check(!Safety.calculator("com.example.calculator"));
+        reject("计算 1 2");
+        reject("计算 2 . 3");
+        check(Commands.parse("计算 1 + 2").result.equals("3"));
         check(Commands.parse("open Clock then tap Timer").steps.size()==1);
         check(Safety.blockedPackage("com.android.settings"));
         check(!Safety.blockedPackage("com.android.calculator2"));
@@ -53,6 +64,33 @@ public final class CoreTest {
         reject(" ");
         reject("点击");
         reject("向下浏览；".repeat(17));
+        Screen screen = new Screen(3);
+        Screen.Item one = new Screen.Item("e1","Editor","","",true,false,false,false);
+        Screen.Item focused = new Screen.Item("e3","Note","","",true,true,false,false);
+        Commands.Step enter = Commands.parse("输入 OK").steps.get(0);
+        screen.items.add(one);
+        check(screen.resolve(enter,false)==one);
+        screen.items.add(new Screen.Item("e2","Name","","",true,false,false,false));
+        noMatch(screen,enter);
+        screen.items.add(focused);
+        check(screen.resolve(enter,false)==focused);
+        screen.items.add(focused);
+        noMatch(screen,enter);
+        screen.items.clear();
+        Screen.Item times = new Screen.Item("e1","","Multiply","",false,false,true,false);
+        screen.items.add(times);
+        Commands.Step multiply = new Commands.Step(Commands.Kind.TAP,"×");
+        check(screen.resolve(multiply,true)==times);
+        noMatch(screen,multiply);
+        screen.items.add(times);
+        noMatch(screen,multiply);
+        check(!screen.sameFrame(new Screen(3)));
+        screen.items.add(new Screen.Item("e2","60","","calc:id/history:0",false,false,false,false));
+        check(!screen.hasResult("60"));
+        screen.items.add(new Screen.Item("e3","1,2","","calc:id/result:1",false,false,false,false));
+        check(!screen.hasResult("12"));
+        screen.items.add(new Screen.Item("e4","60","","calc:id/result:1",false,false,false,false));
+        check(screen.hasResult("60"));
         System.out.println("OpenPocket standalone: " + tests + " checks passed");
     }
 }

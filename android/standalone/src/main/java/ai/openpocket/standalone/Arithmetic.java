@@ -11,7 +11,9 @@ final class Arithmetic {
     private Arithmetic(String source) { this.source = source; }
 
     static String normalize(String text) {
-        return Normalizer.normalize(text, Normalizer.Form.NFKC)
+        String input = Normalizer.normalize(text, Normalizer.Form.NFKC);
+        if (input.matches("(?s).*[0-9.]\\s+[0-9.].*")) return "";
+        return input
                 .replaceFirst("(?i)^(计算一下|算一下|算算|计算|算|calculate|compute)", "")
                 .replaceAll("[=？?。！!]+$", "").replaceAll("\\s+", "")
                 .replace("加上", "+").replace("减去", "-").replace("乘以", "×").replace("除以", "÷")
