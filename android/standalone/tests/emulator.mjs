@@ -3,6 +3,7 @@
  * Never installs packages, changes settings, launches unrelated apps or approves OS dialogs.
  */
 import { execFileSync } from "node:child_process";
+import { randomInt } from "node:crypto";
 import { strict as assert } from "node:assert";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -62,7 +63,7 @@ function point(nodes,value) {
 function contains(nodes,text) {
   assert.ok(nodes.some(n=>n.text.includes(text)), "Expected: " + text);
 }
-async function findLocalTool(name) {
+async function findControl(name) {
   for (let i=0;i<4;i++) {
     const nodes=dump(app);
     const tool=nodes.find(n=>n.text===name);
@@ -74,7 +75,7 @@ async function findLocalTool(name) {
     input("swipe",440,1480,440,660,500);
     await sleep(700);
   }
-  assert.fail("Cannot find local tool: " + name);
+  assert.fail("Cannot find control: " + name);
 }
 
 // uiautomator disables other services while running. Only inspect the tree before
@@ -93,26 +94,16 @@ await launch();
 input("swipe",450,400,450,1600,350);
 await sleep(500);
 const home=dump(app);
-for (const control of ["操作其他应用","系统计算器 · 7 + 8","点击控件","输入文字","向下浏览","预览跨应用任务","跨应用测试  ·  Pocket Lab"]) {
+const offlinePlanner="本机规则  ·  选择模型或登录";
+for (const control of ["说一句，交给手机",offlinePlanner,"说话执行","自动执行","android.widget.EditText"]) {
   point(home,control);
 }
 // uiautomator temporarily unbinds other services. Check the live binding
 // separately rather than reading the transient UI status inside a dump.
+await sleep(850);
 assert.ok(shell("dumpsys","accessibility").includes("Bound services:{Service[label=OpenPocket,"));
-// Inspect the one-shot preview only. The fixture must never launch a system app.
-tap(app,point(home,"系统计算器 · 7 + 8"));
-await sleep(450);
-const calcPreview=dump(app);
-if (calcPreview.some(n=>n.text==="系统计算器任务未执行")) {
-  contains(calcPreview,"不会改用内置计算器");
-  tap(app,point(calcPreview,"关闭"));
-} else {
-  contains(calcPreview,"7 → + → 8 → =");
-  point(calcPreview,"打开并预览");
-  tap(app,point(calcPreview,"取消"));
-}
-await sleep(400);
-const demo=await findLocalTool("仅本机演练  ·  (12+3) × 4");
+await findControl("跨应用测试  ·  Pocket Lab");
+const demo=await findControl("仅本机演练  ·  (12+3) × 4");
 tap(app,demo);
 await sleep(400);
 const start=point(dump(app),"开始演练");
@@ -124,7 +115,7 @@ point(completed,"结果已核对");
 tap(app,point(completed,"完成"));
 await sleep(400);
 // The previous task can wrap differently. Resolve positions again after replacing it.
-tap(app,await findLocalTool("仅本机演练  ·  (12+3) × 4"));
+tap(app,await findControl("仅本机演练  ·  (12+3) × 4"));
 await sleep(450);
 tap(app,point(dump(app),"开始演练"));
 await sleep(680);
@@ -133,24 +124,32 @@ await sleep(400);
 point(dump(app),"已停止");
 console.log("PASS calculator = 60 and early stop");
 
-async function cross(command) {
+async function enterLabGoal(command) {
   dedicated();
   shell("am","force-stop",lab);
   const home=dump(app);
+  point(home,offlinePlanner); // Never run a task with a remote provider selected.
   tap(app,point(home,"android.widget.EditText"));
   await sleep(550);
+  guard(app);
   input("keycombination","KEYCODE_CTRL_LEFT","KEYCODE_A");
-  input("text",("open Pocket Lab then " + command).replaceAll(" ","%s"));
+  const goal="open Pocket Lab then " + command;
+  input("text",goal.replaceAll(" ","%s"));
   await sleep(250);
   guard(app);
   input("keyevent","BACK");
   await sleep(500);
   const preview=dump(app);
-  contains(preview,command);
-  tap(app,point(preview,"预览跨应用任务"));
+  assert.ok(preview.some(n=>n.class==="android.widget.EditText" && n.text===goal),"Goal mismatch");
+  return preview;
+}
+async function cross(command) {
+  await enterLabGoal(command);
+  tap(app,await findControl("预览跨应用任务"));
   await sleep(450);
   const confirm=dump(app);
   contains(confirm,lab);
+  await sleep(850);
   tap(app,point(confirm,"打开并预览"));
   await sleep(2300);
   guard(lab);
@@ -159,13 +158,33 @@ async function returned(expected) {
   await launch();
   const visible=dump(app);
   if (visible.some(n=>n.text.includes(expected))) return;
-  // Long instructions can expand the editor and move the latest status below
-  // the fold when the separately installed Lab shortcut is visible.
+  // Long instructions can expand the editor and move the latest status below the fold.
   guard(app);
   input("swipe",450,1450,450,880,490);
   await sleep(750);
   contains(dump(app),expected);
 }
+
+// Vary the input on each run, use one explicit start and make no further input
+// until the separate Lab activity has finished all three steps. A tree dump
+// during execution would unbind the Accessibility service.
+const sampleText="Trial"+randomInt(1000,10000);
+const automatic=await enterLabGoal("type "+sampleText+" then tap Mark then check Marked");
+point(automatic,offlinePlanner);
+await sleep(850);
+assert.ok(shell("dumpsys","accessibility").includes("Bound services:{Service[label=OpenPocket,"));
+tap(app,point(automatic,"自动执行"));
+await sleep(1900);
+guard(lab);
+await sleep(6600);
+const autoResult=dump(lab);
+assert.ok(autoResult.some(n=>n.class==="android.widget.EditText" && n.text===sampleText),
+  "The dynamic value was not written to the actual Lab editor");
+assert.ok(autoResult.some(n=>n.class==="android.widget.TextView" && n.text==="Marked" && n.clickable==="false"),
+  "Lab did not report Marked");
+await returned("自动执行完成 · 结果已核对：Marked  ·  已执行 3 步");
+console.log("PASS one-start local Lab goal, dynamic editor value, Marked and 3-step verification");
+
 await cross("type hello then tap Mark then check Marked");
 for (let i=0;i<3;i++) {
   approval(true);
@@ -175,7 +194,7 @@ const after=dump(lab);
 point(after,"Protocol PASS");
 point(after,"hello");
 point(after,"Marked");
-await returned("已执行 3 步");
+await returned("步骤已执行，请核对实际效果  ·  已执行 3 步");
 console.log("PASS model contract, type, exact tap, postcondition and 3-step log");
 
 await cross("scroll down");
@@ -233,7 +252,7 @@ console.log("PASS page button remains separate and never approves");
 
 input("swipe",450,400,450,1600,350);
 await sleep(500);
-const sample=await findLocalTool("多步示例  ·  笔记、待办和搜索");
+const sample=await findControl("多步示例  ·  笔记、待办和搜索");
 tap(app,sample);
 await sleep(400);
 const flow=dump(app);
