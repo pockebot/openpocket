@@ -38,6 +38,10 @@ Imagine having a second phone that works for you around the clock — replying t
 - **Emulator + real device** — connect to Android emulators or physical phones over ADB. Run multiple agents against multiple targets to build your own local phone farm.
 - **Extensible** — add new capabilities through a single `SKILL.md` file, or build your own agent workflows.
 
+### Standalone phone builds (developer preview)
+
+See the [mobile setup and capability matrix](docs/mobile.md) for the [Android APK](android/standalone/README.md) and [iPhone app](ios/README.md). These native builds work without a desktop runtime. Android supports reviewed accessibility actions on one foreground target. Standard iOS uses Shortcuts, explicit system handoffs, on-device OCR and an in-app browser exercise, not system-wide taps. Mobile templates carry no credentials or approvals.
+
 ## Demos
 
 
