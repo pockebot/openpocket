@@ -48,10 +48,12 @@ public final class MainActivity extends Activity {
     private Button targetButton;
     private Button access;
     private String seenStatus="";
+    private Workspace workspace;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         ui = new Ui(this);
+        workspace = new Workspace(this);
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         body = ui.stack(false);
@@ -98,7 +100,7 @@ public final class MainActivity extends Activity {
         Button skills=ui.button("技能",PALE,TEAL,
                 () -> SkillDialog.show(this,goal.getText().toString(),this::useSample));
         header.addView(skills,new LinearLayout.LayoutParams(ui.dp(54),-2));
-        Button notes=ui.button("手记",WHITE,INK,this::notes);
+        Button notes=ui.button("手记",WHITE,INK,() -> workspace.show(this::notes));
         LinearLayout.LayoutParams buttonParams=new LinearLayout.LayoutParams(ui.dp(54),-2);
         buttonParams.leftMargin=ui.dp(6);
         header.addView(notes,buttonParams);
@@ -127,6 +129,10 @@ public final class MainActivity extends Activity {
         LinearLayout examples = ui.add(card,ui.stack(true),8);
         ui.flex(examples,ui.button("地图搜索",PAPER,INK,() -> useSample("地图搜索 人民广场")),1);
         ui.flex(examples,ui.button("日历草稿",PAPER,INK,() -> useSample("日历草稿 项目复盘")),1);
+        ui.add(card,ui.button("多步示例  ·  笔记、待办和搜索",PALE,TEAL,() -> {
+            useSample(WorkspacePlan.EXAMPLE);
+            preview();
+        }),8);
         state = ui.line(body,"准备就绪",15,TEAL,true,20);
         state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         activity = ui.line(body,"计算器演练会在本机逐键执行，并核对最终结果。",14,GRAY,false,6);
@@ -308,6 +314,15 @@ public final class MainActivity extends Activity {
         body.requestFocus();
         String task = goal.getText().toString().trim();
         try {
+            WorkspacePlan local=WorkspacePlan.parse(task);
+            if (local!=null) {
+                if (target!=null) throw new IllegalArgumentException("本机计划需先将目标设为自动匹配。");
+                workspace.preview(local,status -> {
+                    state.setText(status);
+                    activity.setText("本机笔记和待办可在「手记」查看。");
+                });
+                return;
+            }
             Handoff nativeAction = Handoff.parse(task);
             if (nativeAction != null) {
                 if (target!=null) throw new IllegalArgumentException("系统交接需先将目标设为自动匹配。");
@@ -409,14 +424,16 @@ public final class MainActivity extends Activity {
         edit.setMaxLines(10);
         edit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4000)});
         edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        new AlertDialog.Builder(this)
+        AlertDialog notes=new AlertDialog.Builder(this)
                 .setTitle("本地手记")
                 .setView(edit)
                 .setNegativeButton("取消",null)
                 .setPositiveButton("保存",(d,w) -> {
                     getPreferences(MODE_PRIVATE).edit().putString("note",edit.getText().toString()).apply();
                     show("手记已保存在本机");
-                }).show();
+                }).create();
+        notes.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        notes.show();
     }
 
     private void show(String message) { Toast.makeText(this,message,Toast.LENGTH_LONG).show(); }
