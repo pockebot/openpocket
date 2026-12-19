@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Runs the production session against synthetic records, never the user's store.
-/// Launch argument is a switch only: it cannot supply commands, URLs, or file paths.
+/// Optional correlation UUID only: arguments cannot supply commands, URLs or paths.
 struct AcceptanceView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
@@ -102,7 +102,18 @@ struct AcceptanceView: View {
         session.start("打开 file:///private", model: model)
         await settle()
         check("拒绝不安全链接且不请求模型", session.phase == .failed && !session.usedModel)
-        let report = URL.cachesDirectory.appending(path: "OpenPocket-SelfTest.json")
+        // A new test invocation can never read a passing result left by an
+        // earlier build. Manual self-checks retain the legacy, fixed receipt.
+        let arguments = ProcessInfo.processInfo.arguments
+        let filename: String
+        if arguments.contains("--openpocket-acceptance"),
+           let flag = arguments.firstIndex(of: "--openpocket-check-id") {
+            guard arguments.indices.contains(flag + 1), let id = UUID(uuidString: arguments[flag + 1]) else { return }
+            filename = "OpenPocket-SelfTest-" + id.uuidString + ".json"
+        } else {
+            filename = "OpenPocket-SelfTest.json"
+        }
+        let report = URL.cachesDirectory.appending(path: filename)
         if !Task.isCancelled {
             try? JSONEncoder().encode(results).write(to: report, options: [.atomic, .completeFileProtection])
         }
