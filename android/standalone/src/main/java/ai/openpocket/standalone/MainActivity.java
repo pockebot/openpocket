@@ -208,13 +208,12 @@ public final class MainActivity extends Activity {
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(goal.getWindowToken(),0);
         body.requestFocus();
         String text=goal.getText().toString().trim();
-        final GoalPlan constraint;
+        final AutomaticRequest constraint;
         try {
-            constraint=GoalPlan.parse(text);
-            resolveGoal(constraint);
-            if (!selectedModel.isEmpty()) GoalModelBinding.requireSupported(constraint);
+            constraint=AutomaticRequest.parse(text,!selectedModel.isEmpty());
+            resolveGoal(constraint.calculator());
         } catch (IllegalArgumentException e) { report("未执行",e.getMessage()); return; }
-        if (selectedModel.isEmpty()) { executeGoal(constraint,"本机规则"); return; }
+        if (selectedModel.isEmpty()) { executeGoal(constraint.local(),TaskService.Source.LOCAL); return; }
         String model=selectedModel, endpoint=gateway, key=gatewayKey;
         boolean plan=subscription;
         CloudPlanner client=new CloudPlanner();
@@ -226,15 +225,14 @@ public final class MainActivity extends Activity {
             try {
                 ModelConfig cfg=new ModelConfig(plan?"https://api.openai.com/v1":endpoint,model,
                         plan?ChatSession.access(this):key,text);
-                String response=client.request(cfg,plan);
-                GoalPlan generated=GoalModelBinding.bind(constraint,response);
+                GoalPlan generated=constraint.propose(client,cfg,plan);
                 runOnUiThread(() -> {
                     if (requestId!=id || pendingPlan!=client) return;
                     busy(null);
                     if (!hasWindowFocus() || !goal.getText().toString().trim().equals(text)) {
                         report("已停止","任务或窗口发生变化。"); return;
                     }
-                    executeGoal(generated,model);
+                    executeGoal(generated,plan?TaskService.Source.CHATGPT:TaskService.Source.API);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -247,9 +245,9 @@ public final class MainActivity extends Activity {
     }
 
 
-    private Targets.Target resolveGoal(GoalPlan task) {
+    private Targets.Target resolveGoal(boolean calculator) {
         Targets.Target app;
-        if (task.math) {
+        if (calculator) {
             app=uniqueSystemCalculator();
             if (!app.pkg.equals("com.google.android.calculator")) throw new IllegalArgumentException("自动模式需要 Google 计算器。");
         } else {
@@ -260,19 +258,19 @@ public final class MainActivity extends Activity {
         return app;
     }
 
-    private void executeGoal(GoalPlan task,String source) {
+    private void executeGoal(GoalPlan task,TaskService.Source source) {
         TaskService service=TaskService.current();
         if (service==null || isFinishing() || isDestroyed()) { report("任务未启动","连接已断开。"); return; }
         boolean armed=false;
         try {
-            Targets.Target app=resolveGoal(task);
+            Targets.Target app=resolveGoal(task.math);
             Intent launch=getPackageManager().getLaunchIntentForPackage(app.pkg);
             if (launch==null || launch.getComponent()==null || !app.pkg.equals(launch.getComponent().getPackageName()))
                 throw new IllegalArgumentException("应用不可用");
-            service.startAuto(task,app.pkg,app.name);
+            service.startAuto(task,app.pkg,app.name,source);
             armed=true;
             seenStatus="";
-            report("自动执行 · "+source,app.name+" · "+task.plan.steps.size()+" 步");
+            report("自动执行 · "+source.label,app.name+" · "+task.plan.steps.size()+" 步");
             startActivity(launch);
         } catch (RuntimeException rejected) {
             if (armed) service.cancel("未能启动目标");
@@ -397,7 +395,7 @@ public final class MainActivity extends Activity {
         modeHint=ui.line(taskCard,"本机执行 · 只操作 Google 计算器或 Pocket Lab。无需逐步批准，随时可停。",13,GRAY,false,8);
         state=ui.line(body,"等待任务",15,TEAL,true,12);
         state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        activity=ui.line(body,"可说「用计算器算一下」加上你的算式。请先保证算式为空。",14,GRAY,false,4);
+        activity=ui.line(body,"本机支持两数计算。选模型后还可说「每盒几支笔，有几盒，另有几支，一共多少支」并给出数量。请先保证算式为空。",14,GRAY,false,4);
         activity.setTextIsSelectable(true);
         ui.line(body,"逐步审批模式",19,INK,true,20);
         LinearLayout card=ui.card(body,WHITE);
