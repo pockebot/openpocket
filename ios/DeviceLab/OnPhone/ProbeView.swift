@@ -65,7 +65,10 @@ struct ProbeView: View {
         status = "正在核对合成图：0 → \(target.prefix(1)) → \(target)"
         let policy = await PolicyProbe.run(target: target)
         guard !Task.isCancelled, phase == .active else { return }
+        let reference = await PolicyProbe.run(target: target, reference: true)
+        guard !Task.isCancelled, phase == .active else { return }
         let data = [
+            "reference": reference,
             "run": id.uuidString, "source": "synthetic", "target": target,
             "prompt": prompt, "model": model, "availability": availability,
             "policy": policy, "build": Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "",
@@ -74,7 +77,7 @@ struct ProbeView: View {
         do {
             let file = URL.cachesDirectory.appending(path: "OpenPocket-Probe-\(id.uuidString).json")
             try JSONEncoder().encode(data).write(to: file, options: [.atomic, .completeFileProtection])
-            status = availability + "\n本机模型：\(model)\n合成图 \(target)：\(policy)"
+            status = availability + "\n本机模型：\(model)\n设备字体 \(target)：\(policy)\n参考图 \(target)：\(reference)"
         } catch { status = "本次诊断无法保存。" }
     }
 }

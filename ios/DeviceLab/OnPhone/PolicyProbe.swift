@@ -1,10 +1,11 @@
 import CellUse
 import Foundation
+import ImageIO
 import PhoneProbeCore
 
 /// QA only: synthetic images in, policy decisions out. No command delivery or device observation.
 enum PolicyProbe {
-    static func run(target: String) async -> String {
+    static func run(target: String, reference: Bool = false) async -> String {
         guard !Task.isCancelled else { return "cancelled" }
         guard let plan = CalculatorPlan(target), plan.digits == target,
               plan.readings == ["0", String(target.prefix(1)), target] else { return "invalid plan" }
@@ -13,7 +14,7 @@ enum PolicyProbe {
         let runID = UUID()
         for (index, value) in plan.readings.enumerated() {
             do {
-                let frame = try observation(value, index: index, runID: runID)
+                let frame = try observation(value, index: index, runID: runID, reference: reference)
                 let decision = try await agent.nextAction(for: frame)
                 try Task.checkCancellation()
                 guard decision.version == 1, decision.runID == runID,
@@ -31,7 +32,8 @@ enum PolicyProbe {
             } catch is CancellationError {
                 return "cancelled"
             } catch let reason as CalculatorAgent.Rejection {
-                return "step \(index): \(reason)"
+                let detail = diagnose(value, reference: reference)
+                return "step \(index): \(reason) \(detail)"
             } catch {
                 return "step \(index): inspection"
             }
@@ -40,7 +42,7 @@ enum PolicyProbe {
         // Reuse a value that was readable in the positive sequence, but at the
         // wrong index. A spent agent or a malformed image is not a passing refusal.
         do {
-            let wrong = try observation(plan.first, index: 0, runID: UUID())
+            let wrong = try observation(plan.first, index: 0, runID: UUID(), reference: reference)
             _ = try await CalculatorAgent(plan: plan).nextAction(for: wrong)
             return "negative 0: unexpected action"
         } catch is CancellationError {
@@ -53,9 +55,25 @@ enum PolicyProbe {
         }
     }
 
-    private static func observation(_ value: String, index: Int, runID: UUID) throws -> PhoneObservation {
+    private static func image(_ value: String, reference: Bool) throws -> Data {
+        guard reference else { return CalculatorFixture(display: value).png() }
+        guard let url = Bundle.main.url(forResource: "read-" + value, withExtension: "png",
+                                        subdirectory: "Reference") else { throw CocoaError(.fileNoSuchFile) }
+        return try Data(contentsOf: url)
+    }
+
+    private static func diagnose(_ value: String, reference: Bool) -> String {
+        guard let png = try? image(value, reference: reference),
+              let source = CGImageSourceCreateWithData(png as CFData, nil),
+              let cg = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              let read = try? CalculatorOCR.read(cg) else { return "no reading" }
+        let d = read.diagnostics
+        return "\(d.reason) missing:\(d.missingDigits.joined()) ambiguous:\(d.ambiguousDigits.joined())"
+    }
+
+    private static func observation(_ value: String, index: Int, runID: UUID, reference: Bool) throws -> PhoneObservation {
         try Task.checkCancellation()
-        let png = CalculatorFixture(display: value).png()
+        let png = try image(value, reference: reference)
         try Task.checkCancellation()
         // Timestamp the completed image, not the start of rendering.
         let frame = PhoneFrame(id: UUID(), runID: runID, width: CalculatorFixture.width,
