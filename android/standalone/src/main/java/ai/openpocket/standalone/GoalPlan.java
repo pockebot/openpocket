@@ -103,7 +103,13 @@ final class GoalPlan {
         }
     }
 
-    private static int number(String word) {
+    static GoalPlan fromQuantity(String goal,Commands.Plan actions) {
+        if (!actions.isMath() || !actions.expression.matches("[1-9][0-9]?×[1-9][0-9]?[+-][1-9][0-9]?")
+                || !actions.result.matches("0|[1-9][0-9]{0,2}")) throw invalid();
+        return new GoalPlan(goal,actions);
+    }
+
+    static int number(String word) {
         if (word.charAt(0)>='1' && word.charAt(0)<='9') return Integer.parseInt(word);
         String key=word.toLowerCase(Locale.ROOT).replace('〇','零');
         if (key.equals("两") || key.startsWith("两百")) key=key.replaceFirst("两","二");
