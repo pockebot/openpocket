@@ -276,7 +276,10 @@ final class DeviceLabController {
         case .active:
             background = false
             clearNotice(keepCode: true)
-            if view?.phase == .running { end(.stopped, "已返回 OpenPocket，停止本次验证。") }
+            // Cancelling the app switcher must not arm a later unrelated exit.
+            if view?.phase == .armed || view?.phase == .running {
+                end(.stopped, "已返回 OpenPocket，停止本次验证。请重新确认后再试。")
+            }
             releaseLease()
         case .background:
             background = true
