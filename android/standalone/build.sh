@@ -1,0 +1,37 @@
+#!/bin/bash
+# Standalone development APK. No Gradle, dependency download or global signing state.
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-${HOME:?}/Library/Android/sdk}}"
+jar="$sdk/platforms/android-36/android.jar"
+bt="$sdk/build-tools/36.0.0"
+if [[ ! -r "$jar" || ! -x "$bt/aapt2" ]]; then
+  echo "Requires an existing Android SDK platform 36 and build-tools 36.0.0." >&2
+  exit 1
+fi
+[[ ! -L build && ! -L .test-signing && ! -L build/OpenPocket.apk ]] || exit 1
+mkdir -p build .test-signing
+work=$(mktemp -d build/compile.XXXXXXXX)
+mkdir -p "$work"/{classes,gen,dex,res/drawable-nodpi}
+cp -R src/main/res/. "$work/res/"
+cp ../../frontend/public/openpocket-logo.png "$work/res/drawable-nodpi/pocket.png"
+"$bt/aapt2" compile --dir "$work/res" -o "$work/res.zip"
+"$bt/aapt2" link --manifest src/main/AndroidManifest.xml -I "$jar" -o "$work/base.apk" \
+  --java "$work/gen" --auto-add-overlay "$work/res.zip"
+javac --release 11 -encoding UTF-8 -classpath "$jar" -d "$work/classes" \
+  src/main/java/ai/openpocket/standalone/*.java "$work"/gen/ai/openpocket/standalone/R.java
+"$bt/d8" --output "$work/dex" --lib "$jar" --min-api 30 "$work"/classes/ai/openpocket/standalone/*.class
+zip -q -j "$work/base.apk" "$work/dex/classes.dex"
+"$bt/zipalign" -f 4 "$work/base.apk" "$work/aligned.apk"
+ks=.test-signing/standalone.p12
+[[ ! -L "$ks" ]] || exit 1
+if [[ ! -e "$ks" ]]; then
+  keytool -genkeypair -keystore "$ks" -alias local-debug -storepass android -keypass android \
+    -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=OpenPocket Local Test,O=OpenPocket"
+fi
+"$bt/apksigner" sign --ks "$ks" --ks-pass pass:android --ks-key-alias local-debug \
+  --out "$work/signed.apk" "$work/aligned.apk"
+"$bt/apksigner" verify --verbose --print-certs "$work/signed.apk"
+mv "$work/signed.apk" build/OpenPocket.apk
+shasum -a 256 build/OpenPocket.apk
