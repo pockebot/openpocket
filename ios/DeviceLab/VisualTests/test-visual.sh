@@ -17,4 +17,6 @@ swift=(xcrun --sdk macosx swiftc -swift-version 6 -parse-as-library)
 "${swift[@]}" -module-name CellUse -emit-module -emit-module-path "$work/CellUse.swiftmodule" \
     -whole-module-optimization -emit-object "$cell/Sources/CellUse"/Phone{Agent,ActionRunner}.swift -o "$work/CellUse.o"
 "${swift[@]}" -I "$work" "$work/CellUse.o" "$lab/Visual/"*.swift "$lab/VisualTests/"*.swift -o "$work/visual-tests"
-/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' "$work/visual-tests"
+shift
+[[ $# -le 1 ]] || exit 2
+/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' "$work/visual-tests" "$@"

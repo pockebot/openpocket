@@ -35,6 +35,30 @@ enum VisualAgentTests {
     }
 
     static func main() async throws {
+        if CommandLine.arguments.count == 2 {
+            // Explicit opt-in offline replay. No socket, OCR, image output or file logging.
+            let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+            guard data.count >= 24 else { throw VisualFrame.Failure.input }
+            let w = data[16..<20].reduce(0) { $0 * 256 + Int($1) }
+            let h = data[20..<24].reduce(0) { $0 * 256 + Int($1) }
+            do {
+                let frame = try VisualFrame(png: data, width: w, height: h)
+                var valid = 0
+                for (r, keys) in ["   /", "789*", "456-", "123+", " 0 ="].enumerated() {
+                    for (c, key) in keys.enumerated() where key != " " {
+                        if frame.permits(key: String(key), x: 0.148 + 0.235 * Double(c), y: 0.448 + 0.108 * Double(r)) {
+                            valid += 1
+                        }
+                    }
+                }
+                print("Offline input \(w)x\(h): admitted. Redacted JPEG: \(frame.jpeg.count) bytes in memory, \(valid)/15 candidate centers passed.")
+                guard valid == 15 else { exit(1) }
+            } catch {
+                print("Offline frame rejected: \(error)")
+                exit(1)
+            }
+            return
+        }
         VisualGoalTests.run()
         try VisualFrameTests.run()
         try await RealtimeVisionTests.run()
