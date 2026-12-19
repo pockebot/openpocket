@@ -1,5 +1,6 @@
 import CellUse
 import Foundation
+import ImageIO
 import PhoneProbeCore
 
 @main
@@ -101,6 +102,20 @@ enum CalculatorAgentTests {
             CalculatorFixture(display: "0", extraLabel: "Notes")
         ] {
             try await reject(observation(fixture.png()))
+        }
+    }
+
+    static func rowSafety() throws {
+        // Run the new segmentation directly, even on hosts whose default
+        // column OCR succeeds. An incomplete keypad must never be recovered.
+        for digit in ["7", "3", "0"] {
+            let bytes = CalculatorFixture(display: "0", missingKey: digit).png()
+            let source = CGImageSourceCreateWithData(bytes as CFData, nil)!
+            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)!
+            do {
+                _ = try CalculatorLabels.inspectRows(image)
+                preconditionFailure("Recovered an absent digit")
+            } catch is CalculatorAgent.Rejection {}
         }
     }
 
@@ -314,6 +329,7 @@ enum CalculatorAgentTests {
         try await successfulRun()
         try await invalidFrames()
         try await invalidScreens()
+        try rowSafety()
         try labelPolicy()
         try await invalidTransitions()
         try await cancellationAndReplay()
