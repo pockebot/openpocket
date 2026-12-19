@@ -24,7 +24,7 @@ check() {
     else
         codesign --verify --strict "$bundle"
         # Require the entitlement on both the profile and the actual signature.
-        codesign -d --entitlements - "$bundle" 2>/dev/null | plutil -convert json -o - - | check_rights "$identifier"
+        codesign -d --entitlements - --xml "$bundle" 2>/dev/null | plutil -convert json -o - - | check_rights "$identifier"
         security cms -D -i "$bundle/embedded.mobileprovision" | plutil -extract Entitlements json -o - - | check_rights "$identifier"
     fi
 }

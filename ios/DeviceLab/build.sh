@@ -57,7 +57,7 @@ extension="$app/PlugIns/PocketTunnel.appex"
 if [[ -n "${2:-}" ]]; then
     codesign --verify --deep --strict "$app"
     for bundle in "$app" "$extension"; do
-        codesign -d --entitlements - "$bundle" | plutil -p - | grep packet-tunnel-provider
+        codesign -d --entitlements - --xml "$bundle" | plutil -p - | grep packet-tunnel-provider
     done
 fi
 if [[ "$mode" != native ]]; then
