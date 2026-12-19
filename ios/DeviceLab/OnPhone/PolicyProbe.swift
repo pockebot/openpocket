@@ -1,10 +1,46 @@
 import CellUse
 import Foundation
 import ImageIO
+import Vision
 import PhoneProbeCore
 
 /// QA only: synthetic images in, policy decisions out. No command delivery or device observation.
 enum PolicyProbe {
+    /// Inspect only the bundled, synthetic zero fixture. No arbitrary image
+    /// parameter, screenshot source, or user-controlled text.
+    static func compareVision() async -> String {
+        guard let png = try? image("0", reference: true),
+              let source = CGImageSourceCreateWithData(png as CFData, nil),
+              let cg = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return "missing" }
+        var checks = ["default:\(VNRecognizeTextRequest.defaultRevision)"]
+        for version in VNRecognizeTextRequest.supportedRevisions {
+            for fast in [false, true] {
+                guard !Task.isCancelled else { return "cancelled" }
+                let r = VNRecognizeTextRequest()
+                r.revision = version
+                r.recognitionLevel = fast ? .fast : .accurate
+                r.usesLanguageCorrection = false
+                r.recognitionLanguages = ["en-US"]
+                r.automaticallyDetectsLanguage = false
+                r.minimumTextHeight = 0.01
+                do {
+                    for (stage, devices) in try r.supportedComputeStageDevices {
+                        if let cpu = devices.first(where: { if case .cpu = $0 { true } else { false } }) {
+                            r.setComputeDevice(cpu, for: stage)
+                        }
+                    }
+                    try VNImageRequestHandler(cgImage: cg).perform([r])
+                    let values = (r.results ?? []).prefix(24).compactMap { result -> String? in
+                        guard let token = result.topCandidates(1).first else { return nil }
+                        return "\(token.string.prefix(8)):\(Int(token.confidence * 100))"
+                    }
+                    checks.append("\(version) \(fast ? "fast" : "accurate") " + values.joined(separator: ","))
+                } catch { checks.append("unavailable") }
+            }
+        }
+        return checks.joined(separator: "\n")
+    }
+
     static func run(target: String, reference: Bool = false) async -> String {
         guard !Task.isCancelled else { return "cancelled" }
         guard let plan = CalculatorPlan(target), plan.digits == target,

@@ -67,7 +67,10 @@ struct ProbeView: View {
         guard !Task.isCancelled, phase == .active else { return }
         let reference = await PolicyProbe.run(target: target, reference: true)
         guard !Task.isCancelled, phase == .active else { return }
+        let diagnostics = await PolicyProbe.compareVision()
+        guard !Task.isCancelled, phase == .active else { return }
         let data = [
+            "vision": diagnostics,
             "reference": reference,
             "run": id.uuidString, "source": "synthetic", "target": target,
             "prompt": prompt, "model": model, "availability": availability,
