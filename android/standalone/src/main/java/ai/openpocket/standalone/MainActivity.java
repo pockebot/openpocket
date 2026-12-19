@@ -49,6 +49,7 @@ public final class MainActivity extends Activity {
     private Button access;
     private String seenStatus="";
     private Workspace workspace;
+    private AlertDialog recovery;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -69,7 +70,15 @@ public final class MainActivity extends Activity {
         });
         setContentView(scroll);
         buildHome();
-        if (saved != null) goal.setText(saved.getString("goal",""));
+        if (saved!=null) {
+            goal.setText(saved.getString("goal",""));
+            if (saved.getBoolean("workspaceInterrupted")) {
+                recovery=new AlertDialog.Builder(this).setTitle("本机计划已中断")
+                        .setMessage("页面已重新创建，未自动继续。已批准的笔记或待办可能已经保存，重新执行前请先检查手记，避免重复写入。")
+                        .setNegativeButton("知道了",null)
+                        .setPositiveButton("查看手记",(d,w) -> workspace.show(this::notes)).show();
+            }
+        }
     }
 
     @Override protected void onResume() {
@@ -87,7 +96,14 @@ public final class MainActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle out) {
         out.putString("goal",goal.getText().toString());
+        out.putBoolean("workspaceInterrupted",workspace.reviewing() || (recovery!=null && recovery.isShowing()));
         super.onSaveInstanceState(out);
+    }
+
+    @Override protected void onDestroy() {
+        workspace.dismissReview();
+        if (recovery!=null) recovery.dismiss();
+        super.onDestroy();
     }
 
     private void buildHome() {

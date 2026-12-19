@@ -26,6 +26,13 @@ final class Workspace {
     private final SharedPreferences prefs;
     private final List<Entry> entries=new ArrayList<>();
     private boolean valid=true;
+    private AlertDialog activeReview;
+
+    boolean reviewing() { return activeReview!=null && activeReview.isShowing(); }
+    void dismissReview() {
+        if (activeReview!=null) activeReview.dismiss();
+        activeReview=null;
+    }
 
     private static final class Entry {
         final String text;
@@ -100,8 +107,10 @@ final class Workspace {
     }
 
     private void review(WorkspacePlan plan,List<String> results,Consumer<String> onStatus) {
+        if (context.isFinishing() || context.isDestroyed()) return;
         int at=results.size();
         if (at==plan.steps.size()) {
+            activeReview=null;
             onStatus.accept("已完成 "+at+" 步");
             protect(new AlertDialog.Builder(context).setTitle("本机计划已完成")
                     .setMessage(String.join("\n\n",results))
@@ -112,12 +121,16 @@ final class Workspace {
         WorkspacePlan.Step step=plan.steps.get(at);
         String details=step.title()+"\n"+step.value;
         if (at>0) details+="\n\n上一步："+results.get(at-1);
-        Runnable stopped=() -> onStatus.accept("已停止，保留已完成的 "+at+" 步");
+        Runnable stopped=() -> {
+            activeReview=null;
+            onStatus.accept("已停止，保留已完成的 "+at+" 步");
+        };
         AlertDialog review=new AlertDialog.Builder(context)
                 .setTitle("本机任务  ·  "+(at+1)+" / "+plan.steps.size())
                 .setMessage(details).setOnCancelListener(d -> stopped.run())
                 .setNegativeButton("停止",(d,w) -> stopped.run())
                 .setPositiveButton("批准本步",(d,w) -> {
+                    if (activeReview!=d || context.isFinishing() || context.isDestroyed()) return;
                     try {
                         String result=run(step);
                         results.add((at+1)+"   "+result);
@@ -127,6 +140,7 @@ final class Workspace {
                         Toast.makeText(context,invalid.getMessage(),Toast.LENGTH_LONG).show();
                     }
                 }).create();
+        activeReview=review;
         protect(review);
         android.widget.Button approve=review.getButton(AlertDialog.BUTTON_POSITIVE);
         approve.setEnabled(false);
