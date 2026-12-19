@@ -46,8 +46,11 @@ struct RunJournal: View {
             }
             if !session.steps.isEmpty {
                 VStack(alignment: .leading, spacing: 16) {
-                    ForEach(session.steps.indices, id: \.self) { index in
-                        step(index)
+                    // A disappearing ForEach may outlive a cleared session.
+                    // Capture values for this render instead of stale indices.
+                    let outputs = session.results
+                    ForEach(Array(session.steps.enumerated()), id: \.offset) { index, action in
+                        step(index, action: action, output: outputs.indices.contains(index) ? outputs[index] : nil)
                     }
                 }
                 .padding(18)
@@ -72,6 +75,7 @@ struct RunJournal: View {
             }
         }
         .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
         .overlay(RoundedRectangle(cornerRadius: 20).stroke(Palette.accent.opacity(0.5)))
     }
@@ -86,8 +90,8 @@ struct RunJournal: View {
             .accessibilityIdentifier("task.confirm")
     }
 
-    private func step(_ index: Int) -> some View {
-        let done = session.results.indices.contains(index)
+    private func step(_ index: Int, action: PocketAction, output: String?) -> some View {
+        let done = output != nil
         let active = !done && index == session.results.count && session.busy
         return HStack(alignment: .top, spacing: 12) {
             Image(systemName: done ? "checkmark.circle.fill" : "\(index + 1).circle")
@@ -95,11 +99,11 @@ struct RunJournal: View {
                 .foregroundStyle(done || active ? Palette.accent : .secondary)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
-                Text(session.steps[index].title)
+                Text(action.title)
                     .font(.subheadline.bold())
                     .foregroundStyle(done || active ? .primary : .secondary)
-                if done {
-                    Text(session.results[index])
+                if let output {
+                    Text(output)
                         .font(.body)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
