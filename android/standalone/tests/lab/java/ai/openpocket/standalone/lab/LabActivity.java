@@ -18,12 +18,17 @@ public final class LabActivity extends Activity {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         int unit = Math.round(getResources().getDisplayMetrics().density * 16);
-        column.setPadding(unit,unit*4,unit,unit*4);
+        column.setPadding(unit,unit*3,unit,unit*4);
         scroll.addView(column);
         TextView title = new TextView(this);
-        title.setText("OpenPocket • device test");
-        title.setTextSize(24);
+        title.setText("Pocket Lab  ·  独立测试应用");
+        title.setTextSize(23);
+        title.setTextColor(0xff006657);
         column.addView(title);
+        TextView identity = new TextView(this);
+        identity.setText(getPackageName());
+        identity.setTextSize(14);
+        column.addView(identity);
         TextView protocol=new TextView(this);
         try {
             ModelContractTest.run();
@@ -38,12 +43,16 @@ public final class LabActivity extends Activity {
         column.addView(field);
         TextView result = new TextView(this);
         result.setText("Ready");
-        result.setTextSize(20);
+        result.setTextSize(22);
+        result.setTextColor(0xff904600);
         column.addView(result);
         Button mark = new Button(this);
         mark.setAllCaps(false);
         mark.setText("Mark");
-        mark.setOnClickListener(v -> result.setText("Marked"));
+        mark.setOnClickListener(v -> {
+            result.setText("Marked");
+            result.setTextColor(0xff006657);
+        });
         column.addView(mark);
         Button sensitive = new Button(this);
         sensitive.setAllCaps(false);
