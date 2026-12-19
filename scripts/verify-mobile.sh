@@ -44,6 +44,32 @@ esac
 [[ $(plutil -extract totalTestCount raw "$summary") == "$tests" ]]
 read -r sha _ < <(shasum -a 256 "$apk")
 grep -qF "$sha" "$dir/android/Acceptance/README.md"
+if grep -qF "versionCode='4'" <<<"$badging"; then
+    # Check the reviewed Pixel receipt, not an older emulator report. This
+    # verifies internal consistency; it is not remote device attestation.
+    node - "$dir/android/Acceptance/pixel-10-pro.json" "$sha" <<'JS'
+const assert = require("node:assert/strict");
+const data = JSON.parse(require("node:fs").readFileSync(process.argv[2], "utf8"));
+const {systemCalculator: calc, independentLab: lab} = data;
+assert.equal(data.installedApkSHA256, process.argv[3]);
+assert.equal(data.package, "ai.openpocket.standalone");
+assert.equal(data.version, "0.2.1");
+assert.equal(data.build, 4);
+assert.equal(new Set([data.uid, calc.uid, lab.uid]).size, 3);
+assert.equal(calc.package, "com.google.android.calculator");
+assert.equal(calc.systemApp, true);
+assert.equal(calc.approvedActions, 4);
+assert.deepEqual(calc.result.map(row => [row[0], row[1][0]]), [["result_final", "15"]]);
+assert.match(calc.receipt, /结果已核对：15.*已执行 4 步/);
+assert.equal(lab.package, "ai.openpocket.standalone.lab");
+assert.ok(lab.after.includes("hello") && lab.after.includes("Marked"));
+assert.match(lab.receipt, /已执行 3 步/);
+assert.ok(lab.stopBeforeFirstAction.includes("Sample") && lab.stopBeforeFirstAction.includes("Ready"));
+assert.match(lab.stopReceipt, /手动停止.*已执行 0 步/);
+assert.ok(lab.transport.includes("10 / 10 groups passed"));
+console.log("PASS: recorded Pixel Calculator final result, separate Lab actions, cancellation and transport checks");
+JS
+fi
 for file in OpenPocket-Android.apk ios/OpenPocket-iOS.ipa; do
     read -r hash _ < <(shasum -a 256 "$dir/$file")
     grep -Fx "$hash  $file" "$dir/ACCEPTANCE.md" || {
