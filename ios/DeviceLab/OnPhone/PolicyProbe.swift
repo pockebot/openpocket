@@ -80,7 +80,8 @@ enum PolicyProbe {
 
     private static func evidence(_ image: CGImage, original: CGImage) -> String {
         guard let labels = try? CalculatorLabels.fullLabels(image) else { return "rejected" }
-        let tokens = labels.map { label -> String in
+        let tokens = labels.prefix(24).map { label -> String in
+            guard (0...1).contains(label.x), (0...1).contains(label.y) else { return "invalid" }
             let safe = ["AC", "C", "%", "÷", "×", "+", "−", "-", "=", "x", "X"].contains(label.text)
                 || label.text.wholeMatch(of: #/[0-9]{1,2}/#) != nil
             return "\(safe ? label.text : "?")@\(Int(label.x*100)),\(Int(label.y*100))"
@@ -157,7 +158,18 @@ enum PolicyProbe {
               let read = try? CalculatorOCR.read(cg) else { return "no reading" }
         let d = read.diagnostics
         let glyphs = glyphStatus(cg, expected: value)
-        return "columns:\(d.reason) missing:\(d.missingDigits.joined()) ambiguous:\(d.ambiguousDigits.joined()) rows:\(rowStatus(cg, expected: value)) glyphs:\(glyphs)"
+        let native = evidence(cg, original: cg)
+        let scaled: String = autoreleasepool {
+            let w = cg.width * 3 / 4, h = cg.height * 3 / 4
+            guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
+                    bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return "missing" }
+            context.interpolationQuality = .high
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            guard let result = context.makeImage() else { return "missing" }
+            return evidence(result, original: cg)
+        }
+        return "columns:\(d.reason) missing:\(d.missingDigits.joined()) ambiguous:\(d.ambiguousDigits.joined()) rows:\(rowStatus(cg, expected: value)) glyphs:\(glyphs) native:\(native) scaled:\(scaled)"
     }
 
     private static func glyphStatus(_ image: CGImage, expected: String) -> String {
