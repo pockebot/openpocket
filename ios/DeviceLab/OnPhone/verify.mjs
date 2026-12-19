@@ -14,9 +14,10 @@ const probe = /^probe-[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}\.json$/;
 const models = new Set(["verified", "failed", "timeout", "unexpected-plan", "wrong-provider",
                        "unexpected-action", "unavailable"]);
 const available = "可使用系统的本机模型，不需要 API 密钥。";
+const builds = ["6", "7", "8", "9", "10"];
 
 export function argumentsFor([dir, ...args]) {
-  const usage = "Usage: node verify.mjs <receipts> [--build 6|7|8|9] [--require-vision|--require-ready]";
+  const usage = "Usage: node verify.mjs <receipts> [--build " + builds.join("|") + "] [--require-vision|--require-ready]";
   if (!dir || dir.startsWith("-")) throw Error(usage);
   const parent = basename(dirname(resolve(dir)));
   const inferred = /^Build(\d+)$/.exec(parent)?.[1] ?? (parent === "ios-probe" ? "6" : undefined);
@@ -28,7 +29,7 @@ export function argumentsFor([dir, ...args]) {
     else throw Error(usage);
   }
   build ??= inferred ?? "6";
-  if (!["6", "7", "8", "9"].includes(build) || (inferred && build !== inferred)) throw Error(usage);
+  if (!builds.includes(build) || (inferred && build !== inferred)) throw Error(usage);
   return { dir, build, mode };
 }
 
@@ -42,6 +43,11 @@ function inspect(record, build) {
   for (const key of ["policy", "reference"]) {
     assert.ok(typeof record[key] === "string" &&
       /^(?:verified|(?:step [0-2]|negative 0): .+|cancelled)$/.test(record[key]));
+    // Only a rejection with a readable frame carries intermediate evidence.
+    // These diagnostic matches never make a rejected step a success.
+    if (build === "10" && record[key].includes(" columns:")) {
+      assert.match(record[key], / glyphs:\S+ native:(?:consistent|rejected)(?: [^:]*)? scaled:(?:missing|(?:consistent|rejected)(?: [^:]*)?)$/);
+    }
   }
   const variations = record.vision.split("\n").filter(x => /^(540|810|1080|1620) (light|dark) .+/.test(x));
   assert.equal(variations.length, 8);
@@ -49,7 +55,7 @@ function inspect(record, build) {
   if (build !== "6") {
     assert.ok(variations.every(x => / columns:\S+ rows:\S+/.test(x)), "Missing visual diagnostics");
   }
-  if (build === "9") {
+  if (build === "9" || build === "10") {
     const details = record.vision.split("\n").filter(line => /^(device|bundled) /.test(line));
     assert.equal(details.length, 8);
     for (const origin of ["device", "bundled"]) {
@@ -65,7 +71,7 @@ function inspect(record, build) {
 }
 
 export function validate(files, read, build) {
-  assert.ok(["6", "7", "8", "9"].includes(build));
+  assert.ok(builds.includes(build));
   const self = "self-test-" + build + ".json";
   assert.ok(files.includes(self), "Missing build-specific self-test");
   const tests = read(self);
@@ -76,6 +82,7 @@ export function validate(files, read, build) {
     if (file === self || !file.endsWith(".json")) continue;
     assert.match(file, probe);
     const data = read(file);
+    assert.equal(data.kind, undefined, "Progress is not a diagnostic receipt");
     assert.equal(file, "probe-" + data.run + ".json");
     assert.equal(data.source, "synthetic");
     assert.equal(data.version, "0.2.4");

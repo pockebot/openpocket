@@ -32,7 +32,9 @@ test("archive path pins build with explicit override only for neutral directorie
   assert.equal(argumentsFor(["some/isolated", "--build", "8", vision]).build, "8");
   assert.throws(() => argumentsFor(["ios-probe/Build8/Acceptance", "--build", "7"]));
   assert.throws(() => argumentsFor(["ios-probe/Acceptance", "--build", "8"]));
-  assert.throws(() => argumentsFor(["ios-probe/Build10/Acceptance"]));
+  assert.equal(argumentsFor(["ios-probe/Build10/Acceptance"]).build, "10");
+  assert.throws(() => argumentsFor(["ios-probe/Build10/Acceptance", "--build", "9"]));
+  assert.throws(() => argumentsFor(["ios-probe/Build11/Acceptance"]));
   assert.throws(() => argumentsFor(["some/isolated", ready, vision]));
 });
 
@@ -78,20 +80,44 @@ test("missing self-test, partial records and cross-build evidence fail closed", 
   }
 });
 
-test("build 9 requires separate scale diagnostics; a diagnostic match is not a passed run", () => {
+function scaleFixture(build) {
   const data = fixture();
-  data["self-test-9.json"] = data[self];
+  data["self-test-" + build + ".json"] = data[self];
   delete data[self];
   const run = data[filename];
-  run.build = "9";
-  run.policy = "step 0: labels";
-  assert.throws(() => check(data, "9"));
+  run.build = build;
+  assert.throws(() => check(data, build));
   for (const width of [540,810,1080,1620]) {
     for (const set of ["device","bundled"]) run.vision += "\n" + set + " " + width + " consistent 7@15,55";
   }
+  return data;
+}
+
+test("build 9 requires separate scale diagnostics; a diagnostic match is not a passed run", () => {
+  const data = scaleFixture("9");
+  const run = data[filename];
+  run.policy = "step 0: labels";
   assert.equal(meetsRequirement(check(data, "9"), vision), false);
   run.vision = run.vision.replace("device 540", "bundled 540");
   assert.throws(() => check(data, "9"));
+});
+
+test("build 10 distinguishes failed-frame replay from a full receipt and from progress", () => {
+  const data = scaleFixture("10");
+  const run = data[filename];
+  assert.ok(meetsRequirement(check(data, "10"), ready));
+  const rejection = "step 1: labels columns:incomplete missing:5 ambiguous: rows:layout glyphs:labels";
+  run.reference = rejection;
+  assert.throws(() => check(data, "10"));
+  run.reference += " native:rejected 7@15,55 scaled:consistent 7@15,55";
+  assert.equal(meetsRequirement(check(data, "10"), vision), false);
+  run.reference = rejection + " native:rejected scaled:missing";
+  assert.equal(meetsRequirement(check(data, "10"), ready), false);
+  run.reference = "verified";
+  run.kind = "progress";
+  assert.throws(() => check(data, "10"));
+  data[filename] = { kind: "progress", run: uuid, build: "10", source: "synthetic", stage: "save", state: "saved" };
+  assert.throws(() => check(data, "10"));
 });
 
 test("archived earlier probes never substitute for the build-6 run", () => {
