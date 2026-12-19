@@ -5,7 +5,11 @@ final class OpenPocketUITests: XCTestCase {
     private let app = XCUIApplication()
 
     override func setUpWithError() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("OpenPocket UI tests write isolated fixtures and require an iOS simulator.")
+        #else
         continueAfterFailure = false
+        #endif
     }
 
     private func launch() {
