@@ -36,16 +36,17 @@ struct AcceptanceView: View {
             .navigationTitle("本机自检")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+                    if !ProcessInfo.processInfo.arguments.contains("--openpocket-acceptance") {
+                        Button("完成") { dismiss() }
+                    }
                 }
             }
         }
         .overlay {
             if phase != .active { Color(uiColor: .systemBackground).ignoresSafeArea() }
         }
-        .task(id: round) {
-            while phase != .active && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(80)) }
-            if !Task.isCancelled { await run() }
+        .task(id: "\(round)-\(phase)") {
+            if phase == .active && !Task.isCancelled { await run() }
         }
     }
 
@@ -80,7 +81,7 @@ struct AcceptanceView: View {
         await settle()
         check("计算和搜索", session.phase == .finished && session.results.count == 4 &&
               session.results[2].hasSuffix("= 60") && session.results[3].contains("2 条"))
-        check("加密保护文件重读", db.entries.count == 2 && LocalWorkspace(directory: scratch).entries == db.entries)
+        check("受保护的测试文件重读", db.entries.count == 2 && LocalWorkspace(directory: scratch).entries == db.entries)
         session.start("添加待办 不保存", model: nil)
         await settle()
         let pending = session.approval
