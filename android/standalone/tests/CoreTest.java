@@ -136,6 +136,24 @@ public final class CoreTest {
         refused(() -> Suggestion.validate(modelScreen,"shell","text","ls"));
         modelScreen.items.add(new Screen.Item("e7","Multiply","","",false,false,true,false));
         refused(() -> Suggestion.validate(modelScreen,"tap_element","elementId","e1"));
+        WorkspacePlan office=WorkspacePlan.parse(WorkspacePlan.EXAMPLE);
+        check(office.steps.size()==4 && office.writes()==2);
+        check(office.preview().contains("周五开会") && office.preview().contains("准备演示"));
+        check(office.steps.get(0).kind==WorkspacePlan.Kind.NOTE);
+        check(office.steps.get(1).kind==WorkspacePlan.Kind.TODO);
+        check(Arithmetic.evaluate(office.steps.get(2).value).equals("60"));
+        check(office.steps.get(3).kind==WorkspacePlan.Kind.SEARCH);
+        check(WorkspacePlan.parse("note: Lunch; task Review; calc 3 × 4; search lunch").writes()==2);
+        check(WorkspacePlan.parse("计算 2+3；计算 4+5").steps.size()==2);
+        check(WorkspacePlan.parse("计算 (12+3)*4")==null);
+        check(WorkspacePlan.parse("打开应用；点击 按钮")==null);
+        check(WorkspacePlan.parse("地图搜索 公园")==null);
+        refused(() -> WorkspacePlan.parse("笔记 一；打开时钟"));
+        refused(() -> WorkspacePlan.parse("笔记 一；计算 1/0"));
+        refused(() -> WorkspacePlan.parse("待办；搜索"));
+        refused(() -> WorkspacePlan.parse("搜索备忘；".repeat(9)));
+        refused(() -> WorkspacePlan.parse("笔记 " + "字".repeat(201)));
+        refused(() -> WorkspacePlan.parse("笔记 看\u202e不见"));
         System.out.println("OpenPocket standalone: " + tests + " checks passed");
     }
 }
