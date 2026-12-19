@@ -103,7 +103,7 @@ struct DeviceLabView: View {
     @ViewBuilder private var visualEditor: some View {
         Section {
             if model.canSelectPlan {
-                TextField("说出或输入一个计算任务", text: Binding(
+                TextField("例如：用系统计算器算一下 27 加 12", text: Binding(
                     get: { model.visualText }, set: { model.editVisual($0) }
                 ), axis: .vertical)
                     .lineLimit(1...3)

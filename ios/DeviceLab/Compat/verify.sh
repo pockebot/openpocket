@@ -44,7 +44,9 @@ check "$app" ai.openpocket.mobile OpenPocket
 check "$tunnel" ai.openpocket.mobile.tunnel PocketTunnel
 [[ "$(value "$tunnel" NSExtension.NSExtensionPointIdentifier)" == com.apple.networkextension.packet-tunnel ]]
 [[ "$(value "$tunnel" NSExtension.NSExtensionPrincipalClass)" == PocketTunnel.PacketTunnelProvider ]]
-[[ -n "$(value "$app" NSLocalNetworkUsageDescription)" ]]
+for usage in NSLocalNetworkUsageDescription NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription; do
+    [[ -n "$(value "$app" "$usage")" ]]
+done
 for file in LICENSE NOTICE THIRD_PARTY_NOTICES.md DeviceHub-MIT.txt Licenses/idevice-MIT.txt; do
     [[ -s "$app/$file" ]]
 done

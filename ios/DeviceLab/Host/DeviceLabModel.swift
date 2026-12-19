@@ -15,7 +15,9 @@ final class DeviceLabModel {
     var pairingCode: String?
     private(set) var plan: CalculatorPlan = .demo
     private(set) var goalDraft: String?
-    private(set) var visualMode = false
+    // Present the task editor first. Selection never grants capture, model,
+    // or input permission; those are confirmed separately for each run.
+    private(set) var visualMode = true
     private(set) var visualText = ""
     var visualGoal: VisualGoal? { visualMode ? VisualGoal.parse(visualText) : nil }
 
