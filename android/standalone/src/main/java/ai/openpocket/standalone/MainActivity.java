@@ -38,7 +38,9 @@ import java.util.List;
 import java.util.Locale;
 
 public final class MainActivity extends Activity {
-    private static final int SPEECH = 41;
+    private final VoiceRequest voice = new VoiceRequest();
+    private boolean resumed;
+    private long plannerVersion;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Ui ui;
     private EditText goal;
@@ -58,12 +60,13 @@ public final class MainActivity extends Activity {
     private AlertDialog recovery;
     private Button planner,autoRun,speakRun;
     private TextView modeHint;
-    private boolean signingIn, subscription, runSpeech;
+    private boolean signingIn, subscription;
     private String selectedModel="",gateway="",gatewayKey="";
     private CloudPlanner pendingPlan;
     private long requestId;
 
     private void choosePlanner() {
+        voice.cancel();
         if (signingIn) { ChatLogin.cancel(); return; }
         if (pendingPlan!=null) return;
         String[] options={"本机规则 · 不联网","使用 ChatGPT 登录","选择 ChatGPT 套餐模型","配置兼容 API","管理 ChatGPT 用量","退出 ChatGPT"};
@@ -102,6 +105,8 @@ public final class MainActivity extends Activity {
     }
 
     private void selectPlanner(String model,boolean plan,String endpoint,String apiKey) {
+        ++plannerVersion;
+        voice.cancel();
         gatewayKey=apiKey; gateway=endpoint; subscription=plan; selectedModel=model;
         planner.setText(model.isEmpty()?"本机规则  ·  选择模型或登录":(plan?"ChatGPT 套餐 · ":"API · ")+model);
         modeHint.setText(model.isEmpty()?"本机执行 · 仅 Google 计算器和 Pocket Lab，可随时停止。"
@@ -196,6 +201,7 @@ public final class MainActivity extends Activity {
     }
 
     private void autoRun() {
+        voice.cancel();
         if (pendingPlan!=null) { cancelPlan(); return; }
         if (signingIn || !planner.isEnabled()) { show("请先完成账户操作"); return; }
         if (TaskService.current()==null) { explainAccess(); return; }
@@ -317,6 +323,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        resumed=true;
         TaskService service=TaskService.current();
         if (service!=null) service.cancel("已返回 OpenPocket，任务已停止");
         refreshConnection.run();
@@ -328,6 +335,7 @@ public final class MainActivity extends Activity {
             activity.setText(status);
             scroll.post(() -> scroll.scrollTo(0,0));
         }
+        dispatchVoice();
     }
 
     // The service can bind after Settings returns. Only observe our in-process connection.
@@ -345,6 +353,8 @@ public final class MainActivity extends Activity {
     };
 
     @Override protected void onPause() {
+        resumed=false;
+        if (voice.awaitingFocus()) voice.cancel();
         cancelPlan();
         handler.removeCallbacks(refreshConnection);
         super.onPause();
@@ -357,6 +367,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        voice.cancel();
         if (signingIn) ChatLogin.cancel();
         workspace.dismissReview();
         if (recovery!=null) recovery.dismiss();
@@ -415,7 +426,10 @@ public final class MainActivity extends Activity {
         goal.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
             @Override public void onTextChanged(CharSequence s,int start,int before,int count) {}
-            @Override public void afterTextChanged(Editable s) { updatePreviewTitle(); }
+            @Override public void afterTextChanged(Editable s) {
+                if (!settingTranscript && voice.awaitingFocus()) voice.cancel();
+                updatePreviewTitle();
+            }
         });
         LinearLayout provider=ui.card(body,WHITE);
         ui.line(provider,"模型规划  ·  可选",17,INK,true,0);
@@ -679,38 +693,55 @@ public final class MainActivity extends Activity {
     private void speech() { speech(false); }
 
     private void speech(boolean automatic) {
-        runSpeech=automatic;
+        if (pendingPlan!=null || signingIn || !planner.isEnabled() || !resumed || !hasWindowFocus()) {
+            show("请先完成当前操作。"); return;
+        }
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE,Locale.getDefault().toLanguageTag())
                 .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true)
                 .putExtra(RecognizerIntent.EXTRA_PROMPT,automatic?"说出计算或 Pocket Lab 任务，识别后自动执行":"说出任务，识别后仍需你确认");
         try {
-            startActivityForResult(intent,SPEECH);
-        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            startActivityForResult(intent,voice.begin(automatic,plannerVersion,android.os.SystemClock.elapsedRealtime()));
+        } catch (ActivityNotFoundException | SecurityException | IllegalStateException unavailable) {
+            voice.cancel();
             show("未找到可用的系统语音识别服务，请用文字输入。");
         }
     }
 
     @Override protected void onActivityResult(int code,int result,Intent data) {
         super.onActivityResult(code,result,data);
-        if (code != SPEECH || result != RESULT_OK || data == null) return;
-        ArrayList<String> choices = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-        if (choices != null && !choices.isEmpty()) {
-            String transcript=choices.get(0);
-            goal.setText(transcript);
-            if (runSpeech && transcript.length()<=120) {
-                handler.post(() -> {
-                    if (!isDestroyed() && !isFinishing() && isResumedForVoice()
-                            && transcript.equals(goal.getText().toString())) autoRun();
-                });
-            }
+        if (!voice.waitingFor(code)) return;
+        if (result!=RESULT_OK || data==null) { voice.cancel(); return; }
+        String transcript=null;
+        try {
+            ArrayList<String> choices=data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if (choices!=null && !choices.isEmpty()) transcript=choices.get(0);
+        } catch (RuntimeException invalid) {
+            voice.cancel(); report("未执行","语音结果格式无效。"); return;
         }
-        runSpeech=false;
+        if (!voice.receive(code,transcript,android.os.SystemClock.elapsedRealtime())) {
+            report("未执行","语音为空、过长或已过期。请重新说出目标。"); return;
+        }
+        settingTranscript=true;
+        try { goal.setText(transcript); }
+        finally { settingTranscript=false; }
+        if (voice.awaitingFocus()) handler.post(this::dispatchVoice);
+        else if (transcript.length()>120) report("仅填入文字","自动任务最多 120 字。");
     }
 
-    private boolean isResumedForVoice() {
-        return getWindow().getDecorView().getWindowVisibility()==View.VISIBLE;
+    private boolean settingTranscript;
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) dispatchVoice();
+        else if (voice.awaitingFocus() && resumed) voice.cancel();
+    }
+
+    private void dispatchVoice() {
+        if (!voice.awaitingFocus() || isDestroyed() || isFinishing()) return;
+        if (voice.consume(resumed,hasWindowFocus(),goal.getText().toString(),plannerVersion,
+                android.os.SystemClock.elapsedRealtime())) autoRun();
     }
 
     private void preview() {
