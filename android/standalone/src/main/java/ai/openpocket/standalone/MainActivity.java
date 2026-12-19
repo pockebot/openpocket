@@ -305,6 +305,7 @@ public final class MainActivity extends Activity {
 
     private void preview() {
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(goal.getWindowToken(),0);
+        body.requestFocus();
         String task = goal.getText().toString().trim();
         try {
             Handoff nativeAction = Handoff.parse(task);
