@@ -16,6 +16,8 @@ import android.os.Looper;
 import android.speech.RecognizerIntent;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -46,6 +48,8 @@ public final class MainActivity extends Activity {
     private AlertDialog demo;
     private Targets.Target target;
     private Button targetButton;
+    private Button previewButton;
+    private Button labExample;
     private Button access;
     private String seenStatus="";
     private Workspace workspace;
@@ -85,13 +89,34 @@ public final class MainActivity extends Activity {
         super.onResume();
         TaskService service=TaskService.current();
         if (service!=null) service.cancel("已返回 OpenPocket，任务已停止");
-        access.setText(service==null?"了解并启用无障碍服务":"服务已连接  ·  管理权限");
+        refreshConnection.run();
+        labExample.setVisibility(labInstalled()?View.VISIBLE:View.GONE);
         String status=TaskService.lastStatus();
         if (!status.isEmpty() && !seenStatus.equals(status)) {
             seenStatus=status;
             state.setText("最近的应用任务");
             activity.setText(status);
+            scroll.post(() -> scroll.scrollTo(0,0));
         }
+    }
+
+    // The service can bind after Settings returns. Only observe our in-process connection.
+    private final Runnable refreshConnection=new Runnable() {
+        @Override public void run() {
+            boolean active=TaskService.current()!=null;
+            String label=active?"无障碍已连接  ·  管理权限":"无障碍未连接  ·  查看开启步骤";
+            if (!label.contentEquals(access.getText())) {
+                access.setText(label);
+                access.setTextColor(active?TEAL:ORANGE);
+                access.setBackgroundTintList(android.content.res.ColorStateList.valueOf(active?PALE:PEACH));
+            }
+            handler.postDelayed(this,1000);
+        }
+    };
+
+    @Override protected void onPause() {
+        handler.removeCallbacks(refreshConnection);
+        super.onPause();
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -121,47 +146,59 @@ public final class MainActivity extends Activity {
         buttonParams.leftMargin=ui.dp(6);
         header.addView(notes,buttonParams);
 
-        ui.line(body,"今天想做什么？",27,INK,true,24);
-        ui.line(body,"在本机启动任务，随时可以停止。",14,GRAY,false,4);
+        ui.line(body,"操作其他应用",27,INK,true,18);
+        ui.line(body,"仅操作你选的前台应用。每步由你批准，随时可停。",14,GRAY,false,4);
+        access=ui.add(body,ui.button("无障碍服务",PEACH,ORANGE,this::explainAccess),12);
+        access.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         LinearLayout card = ui.card(body,WHITE);
-        LinearLayout mode = ui.add(card,ui.stack(true),0);
-        ui.flex(mode,ui.label("本地指令",15,TEAL,true),1);
-        mode.addView(ui.label("无需账号",13,GRAY,false));
-        targetButton = ui.add(card,ui.button("目标：自动匹配  ·  选择应用",PALE,TEAL,this::pickTarget),10);
-        goal = ui.add(card,ui.field("例如：计算 (12+3)*4"),12);
+        targetButton = ui.add(card,ui.button("1   选择要操作的应用",PALE,TEAL,this::pickTarget),0);
+        ui.line(card,"2   输入动作，或点下方快捷项",15,INK,true,14);
+        goal = ui.add(card,ui.field("例如：点击 计时器；向下浏览"),8);
         goal.setMinLines(2);
         goal.setMaxLines(4);
         goal.setFilters(new InputFilter[]{new InputFilter.LengthFilter(240)});
         goal.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE |
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        LinearLayout quick=ui.add(card,ui.stack(true),8);
+        ui.flex(quick,ui.button("点击控件",PAPER,INK,() -> shortcut("点击")),1);
+        ui.flex(quick,ui.button("输入文字",PAPER,INK,() -> shortcut("输入")),1);
+        ui.flex(quick,ui.button("向下浏览",PAPER,INK,() -> shortcut("向下浏览")),1);
         LinearLayout controls = ui.add(card,ui.stack(true),12);
         ui.flex(controls,ui.button("语音",PEACH,ORANGE,this::speech),1);
-        ui.flex(controls,ui.button("预览任务",INK,WHITE,this::preview),2);
-        ui.add(card,ui.button("试一试：计算 (12+3) × 4",PAPER,INK,() -> {
-            selectTarget(null);
-            goal.setText("计算 (12+3)*4");
-            preview();
-        }),10);
-        LinearLayout examples = ui.add(card,ui.stack(true),8);
-        ui.flex(examples,ui.button("地图搜索",PAPER,INK,() -> useSample("地图搜索 人民广场")),1);
-        ui.flex(examples,ui.button("日历草稿",PAPER,INK,() -> useSample("日历草稿 项目复盘")),1);
-        ui.add(card,ui.button("多步示例  ·  笔记、待办和搜索",PALE,TEAL,() -> {
-            useSample(WorkspacePlan.EXAMPLE);
-            preview();
-        }),8);
-        state = ui.line(body,"准备就绪",15,TEAL,true,20);
+        previewButton=ui.button("预览跨应用任务",INK,WHITE,this::preview);
+        ui.flex(controls,previewButton,2);
+        goal.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count) {}
+            @Override public void afterTextChanged(Editable s) { updatePreviewTitle(); }
+        });
+        labExample=ui.add(card,ui.button("跨应用测试  ·  Pocket Lab",PALE,TEAL,this::labTask),10);
+        labExample.setVisibility(View.GONE);
+        state = ui.line(body,"试试点击一个按钮",15,TEAL,true,16);
         state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        activity = ui.line(body,"计算器演练会在本机逐键执行，并核对最终结果。",14,GRAY,false,6);
+        activity = ui.line(body,"先选应用，点「点击控件」，填入该应用中可见的按钮名称。只打开应用可直接输入「打开 应用名」。",14,GRAY,false,6);
         activity.setTextIsSelectable(true);
-        LinearLayout help=ui.card(body,WHITE);
-        ui.line(help,"操作其他应用",17,INK,true,0);
-        ui.line(help,"选好目标后，可输入「点击 计时器；向下浏览」或「输入 你好；检查 你好」。只操作一个前台应用，每一步都要你批准。",14,GRAY,false,8);
-        access=ui.add(help,ui.button("了解并启用无障碍服务",PALE,TEAL,this::explainAccess),10);
-        ui.line(help,"只打开应用可直接输入「打开 应用名」。打开、地图搜索、日历草稿及内置演练无需无障碍权限。",13,GRAY,false,8);
         LinearLayout provider=ui.card(body,WHITE);
         ui.line(provider,"模型规划  ·  可选",17,INK,true,0);
         ui.line(provider,"先选择目标、在上方输入任务。使用你自己的兼容接口，每轮发送前可检查内容，模型建议也需单独批准。",14,GRAY,false,8);
         ui.add(provider,ui.button("使用模型预览此任务",PEACH,ORANGE,this::model),12);
+        LinearLayout local=ui.card(body,WHITE);
+        ui.line(local,"仅在 OpenPocket 内运行",17,INK,true,0);
+        ui.line(local,"无需无障碍权限。笔记、待办和内置计算器不操作其他应用。",14,GRAY,false,5);
+        ui.add(local,ui.button("内置计算器  ·  (12+3) × 4",PAPER,INK,() -> {
+            useSample("计算 (12+3)*4");
+            preview();
+        }),10);
+        ui.add(local,ui.button("多步示例  ·  笔记、待办和搜索",PAPER,INK,() -> {
+            useSample(WorkspacePlan.EXAMPLE);
+            preview();
+        }),8);
+        LinearLayout handoffs=ui.card(body,WHITE);
+        ui.line(handoffs,"交给系统打开",17,INK,true,0);
+        ui.line(handoffs,"仅交接内容，请在目标应用自行完成。",14,GRAY,false,5);
+        LinearLayout examples = ui.add(handoffs,ui.stack(true),8);
+        ui.flex(examples,ui.button("地图搜索",PAPER,INK,() -> useSample("地图搜索 人民广场")),1);
+        ui.flex(examples,ui.button("日历草稿",PAPER,INK,() -> useSample("日历草稿 项目复盘")),1);
         ui.line(body,"任务内容不会保存到日志。语音输入由系统识别服务处理。",12,GRAY,false,22);
     }
 
@@ -169,21 +206,93 @@ public final class MainActivity extends Activity {
         selectTarget(null);
         goal.setText(text);
         goal.setSelection(goal.length());
+        scroll.post(() -> scroll.scrollTo(0,0));
+    }
+
+    private void updatePreviewTitle() {
+        String title="预览跨应用任务";
+        String task=goal.getText().toString().trim();
+        if (target==null && !task.isEmpty()) {
+            try {
+                if (WorkspacePlan.parse(task)!=null) title="预览本机计划";
+                else if (Handoff.parse(task)!=null) title="预览系统交接";
+                else if (Arithmetic.accepts(Arithmetic.normalize(task))) title="预览内置计算";
+            } catch (IllegalArgumentException invalid) { title="检查指令"; }
+        }
+        if (!title.contentEquals(previewButton.getText())) previewButton.setText(title);
+    }
+
+    private void shortcut(String kind) {
+        if (target==null) {
+            pickTarget(() -> shortcut(kind));
+            return;
+        }
+        if ("向下浏览".equals(kind)) {
+            goal.setText(kind);
+            return;
+        }
+        boolean tap="点击".equals(kind);
+        EditText value=ui.field(tap?"填写唯一可见的名称，例如：计时器":"只填入空白普通文本框");
+        value.setSingleLine();
+        value.setFilters(new InputFilter[]{new InputFilter.LengthFilter(120)});
+        AlertDialog entry=new AlertDialog.Builder(this).setTitle(tap?"要点击哪个控件？":"要输入什么文字？")
+                .setMessage(target.title()+"\n只会填入指令，预览后仍需你确认。")
+                .setView(value).setNegativeButton("取消",null).setPositiveButton("填入指令",null).create();
+        entry.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        entry.show();
+        entry.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
+        entry.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String raw=value.getText().toString().trim();
+            try {
+                Safety.requireSafeCommand(raw);
+                String instruction=kind+" "+raw;
+                Commands.Plan parsed=Commands.parse(instruction);
+                if (parsed.steps.size()!=1 || !parsed.steps.get(0).value.equals(raw)) {
+                    throw new IllegalArgumentException("快捷项只支持一个动作，请直接在首页输入组合步骤。");
+                }
+                goal.setText(instruction);
+                entry.dismiss();
+            } catch (IllegalArgumentException error) { value.setError(error.getMessage()); }
+        });
+    }
+
+    private boolean labInstalled() {
+        String lab=getPackageName()+".lab";
+        return getPackageManager().checkSignatures(getPackageName(),lab)==android.content.pm.PackageManager.SIGNATURE_MATCH
+                && getPackageManager().getLaunchIntentForPackage(lab)!=null;
+    }
+
+    private void labTask() {
+        if (!labInstalled()) { labExample.setVisibility(View.GONE); return; }
+        try {
+            Targets.Target app=Targets.select(Targets.list(getPackageManager(),getPackageName()),getPackageName()+".lab",null);
+            selectTarget(app);
+            goal.setText("输入 hello；点击 Mark；检查 Marked");
+            preview();
+        } catch (IllegalArgumentException unavailable) { show(unavailable.getMessage()); }
     }
 
     private void pickTarget() {
+        pickTarget(null);
+    }
+
+    private void pickTarget(Runnable next) {
         List<Targets.Target> apps=Targets.list(getPackageManager(),getPackageName());
         String[] entries=new String[apps.size()+1];
-        entries[0]="自动匹配  ·  默认使用内置计算器";
+        entries[0]="清除目标  ·  可使用本机工具或按名称打开";
         for (int i=0; i<apps.size(); i++) entries[i+1]=apps.get(i).title();
         new AlertDialog.Builder(this).setTitle("选择本次任务的目标")
-                .setItems(entries,(d,i) -> selectTarget(i==0?null:apps.get(i-1)))
+                .setItems(entries,(d,i) -> {
+                    selectTarget(i==0?null:apps.get(i-1));
+                    if (target!=null && next!=null) next.run();
+                })
                 .setNegativeButton("取消",null).show();
     }
 
     private void selectTarget(Targets.Target app) {
         target=app;
-        targetButton.setText("目标：" + (target==null?"自动匹配":target.name) + "  ·  选择应用");
+        targetButton.setText(target==null?"1   选择要操作的应用":"1   "+target.name+"  ·  更换应用");
+        updatePreviewTitle();
     }
 
     private void explainAccess() {
@@ -332,7 +441,7 @@ public final class MainActivity extends Activity {
         try {
             WorkspacePlan local=WorkspacePlan.parse(task);
             if (local!=null) {
-                if (target!=null) throw new IllegalArgumentException("本机计划需先将目标设为自动匹配。");
+                if (target!=null) throw new IllegalArgumentException("本机计划需先点「更换应用」并清除目标。");
                 workspace.preview(local,status -> {
                     state.setText(status);
                     activity.setText("本机笔记和待办可在「手记」查看。");
@@ -341,7 +450,7 @@ public final class MainActivity extends Activity {
             }
             Handoff nativeAction = Handoff.parse(task);
             if (nativeAction != null) {
-                if (target!=null) throw new IllegalArgumentException("系统交接需先将目标设为自动匹配。");
+                if (target!=null) throw new IllegalArgumentException("系统交接需先点「更换应用」并清除目标。");
                 handoff(nativeAction);
                 return;
             }
