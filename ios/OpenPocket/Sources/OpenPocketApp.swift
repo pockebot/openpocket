@@ -24,7 +24,12 @@ private struct PocketHome: View {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        #if DEBUG && targetEnvironment(simulator)
+        let directory = UITestIsolation.id.map { URL.cachesDirectory.appending(path: "OpenPocket-UI-" + $0) }
+        let store = LocalWorkspace(directory: directory ?? .applicationSupportDirectory)
+        #else
         let store = LocalWorkspace()
+        #endif
         _workspace = State(initialValue: store)
         _session = State(initialValue: TaskSession(workspace: store))
     }
@@ -51,3 +56,11 @@ private struct PocketHome: View {
         }
     }
 }
+
+
+#if DEBUG && targetEnvironment(simulator)
+enum UITestIsolation {
+    static let id = ProcessInfo.processInfo.environment["OPENPOCKET_UI_TEST_ID"]
+        .flatMap(UUID.init(uuidString:))?.uuidString
+}
+#endif

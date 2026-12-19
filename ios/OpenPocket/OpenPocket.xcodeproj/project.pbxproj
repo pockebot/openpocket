@@ -20,19 +20,20 @@
 			productRefGroup = A10000000000000000000003;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (A10000000000000000000006 /* OpenPocket */);
+			targets = (A10000000000000000000006 /* OpenPocket */, A20000000000000000000006 /* OpenPocketUITests */);
 		};
 		A10000000000000000000002 = {
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000004 /* Sources */,
+				A20000000000000000000004 /* UITests */,
 				A10000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
 		};
 		A10000000000000000000003 /* Products */ = {
 			isa = PBXGroup;
-			children = (A10000000000000000000005 /* OpenPocket.app */);
+			children = (A10000000000000000000005 /* OpenPocket.app */, A20000000000000000000005 /* OpenPocketUITests.xctest */);
 			name = Products;
 			sourceTree = "<group>";
 		};
@@ -150,6 +151,79 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
+			};
+			name = Release;
+		};
+		A20000000000000000000004 /* UITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = UITests;
+			sourceTree = "<group>";
+		};
+		A20000000000000000000005 /* OpenPocketUITests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = OpenPocketUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		A20000000000000000000006 /* OpenPocketUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A20000000000000000000011;
+			buildPhases = (
+				A20000000000000000000007 /* Sources */,
+				A20000000000000000000008 /* Frameworks */,
+				A20000000000000000000009 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = (A20000000000000000000010);
+			fileSystemSynchronizedGroups = (A20000000000000000000004 /* UITests */);
+			name = OpenPocketUITests;
+			productName = OpenPocketUITests;
+			productReference = A20000000000000000000005;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		A20000000000000000000007 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+		A20000000000000000000008 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+		A20000000000000000000009 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+		A20000000000000000000010 = {
+			isa = PBXTargetDependency;
+			target = A10000000000000000000006 /* OpenPocket */;
+			targetProxy = A20000000000000000000012;
+		};
+		A20000000000000000000011 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A20000000000000000000014, A20000000000000000000015);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A20000000000000000000012 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000006;
+			remoteInfo = OpenPocket;
+		};
+		A20000000000000000000014 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.openpocket.mobile.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = iphonesimulator;
+				TEST_TARGET_NAME = OpenPocket;
+			};
+			name = Debug;
+		};
+		A20000000000000000000015 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.openpocket.mobile.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = iphonesimulator;
+				TEST_TARGET_NAME = OpenPocket;
 			};
 			name = Release;
 		};

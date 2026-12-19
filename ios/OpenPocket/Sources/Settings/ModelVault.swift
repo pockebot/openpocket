@@ -23,10 +23,15 @@ struct ModelVault {
     }
 
     private static var query: [String: Any] {
-        [
+        #if DEBUG && targetEnvironment(simulator)
+        let account = UITestIsolation.id.map { "ui-test." + $0 } ?? "default"
+        #else
+        let account = "default"
+        #endif
+        return [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: (Bundle.main.bundleIdentifier ?? "ai.openpocket.mobile") + ".planner",
-            kSecAttrAccount as String: "default",
+            kSecAttrAccount as String: account,
             kSecAttrSynchronizable as String: false
         ]
     }

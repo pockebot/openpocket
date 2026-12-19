@@ -20,6 +20,12 @@ struct ScreenAssistantView: View {
                     PhotosPicker(selection: $selection, matching: .images) {
                         Label(reading == nil ? "选择一张截图" : "换一张截图", systemImage: "photo.on.rectangle")
                     }
+                    #if DEBUG && targetEnvironment(simulator)
+                    if UITestIsolation.id != nil, reading == nil, selection == nil, !scanning {
+                        Button("识别测试图") { Task { await recognizeFixture() } }
+                            .accessibilityIdentifier("screen.fixture")
+                    }
+                    #endif
                     if scanning { ProgressView("正在本机识别…") }
                     if let status { Text(status).font(.callout) }
                 } header: {
@@ -94,6 +100,29 @@ struct ScreenAssistantView: View {
             }
         }
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    /// Exercise the real Vision pipeline without granting photo access or
+    /// relying on any user-provided content in the UI test environment.
+    private func recognizeFixture() async {
+        guard !scanning, UITestIsolation.id != nil else { return }
+        scanning = true
+        defer { scanning = false }
+        let size = CGSize(width: 600, height: 180)
+        let fixture = UIGraphicsImageRenderer(size: size).pngData { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            let style: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 42, weight: .medium),
+                .foregroundColor: UIColor.black
+            ]
+            ("OpenPocket Demo" as NSString).draw(at: CGPoint(x: 30, y: 28), withAttributes: style)
+            ("Boarding Gate 24" as NSString).draw(at: CGPoint(x: 30, y: 100), withAttributes: style)
+        }
+        do { reading = try await ScreenReader.read(fixture) }
+        catch { status = error.localizedDescription }
+    }
+    #endif
 
     private func edit(_ text: String) {
         draft = text
