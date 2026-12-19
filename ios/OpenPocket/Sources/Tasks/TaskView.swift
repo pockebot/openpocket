@@ -8,6 +8,8 @@ struct TaskView: View {
     @State private var dictation = Dictation()
     @State private var input = ""
     @State private var showSettings = false
+    @State private var showScreenAssistant = false
+    @Environment(LocalWorkspace.self) private var workspace
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -17,6 +19,7 @@ struct TaskView: View {
                     header.id("top")
                     composer
                     if session.phase == .idle {
+                        assistantTools
                         examples(reader)
                     } else {
                         RunJournal()
@@ -44,6 +47,9 @@ struct TaskView: View {
                 if dictation.active { dictation.cancel("听写已中断，请核对文字。") }
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
+            .sheet(isPresented: $showScreenAssistant) {
+                ScreenAssistantView().environment(workspace)
+            }
         }
     }
 
@@ -193,6 +199,23 @@ struct TaskView: View {
             .opacity(valid ? 1 : 0.6)
             .accessibilityIdentifier("task.start")
         }
+    }
+
+    private var assistantTools: some View {
+        HStack(spacing: 12) {
+            Button {
+                typing = false
+                showScreenAssistant = true
+            } label: {
+                Label("画面助手", systemImage: "text.viewfinder")
+                    .frame(maxWidth: .infinity, minHeight: 32)
+            }
+            .accessibilityIdentifier("screen.open")
+        }
+        .font(.subheadline.bold())
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.roundedRectangle(radius: 15))
+        .disabled(dictation.active)
     }
 
     private func examples(_ reader: ScrollViewProxy) -> some View {
