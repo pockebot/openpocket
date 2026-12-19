@@ -14,6 +14,26 @@ final class DeviceLabModel {
     var status = "仅限设备所有者在这台 iPhone 上验证。"
     var pairingCode: String?
     private(set) var plan: CalculatorPlan = .demo
+    private(set) var goalDraft: String?
+
+    func editGoal(_ text: String) {
+        guard canSelectPlan else { return }
+        goalDraft = text
+    }
+
+    func discardGoal() {
+        guard canSelectPlan else { return }
+        goalDraft = nil
+    }
+
+    func applyGoal(_ preview: CalculatorPlan) {
+        // Reject a stale preview if a keyboard edit arrives before the tap.
+        guard canSelectPlan, let goalDraft, CalculatorGoal.parse(goalDraft) == preview else { return }
+        self.goalDraft = nil
+        plan = preview
+        phase = .idle
+        status = "目标已设置，尚未执行。请连接并单独授权。"
+    }
 
     var canSelectPlan: Bool {
         switch phase {
@@ -27,7 +47,7 @@ final class DeviceLabModel {
 
     func select(tens: String, ones: String) {
         // A menu presented before connecting can still deliver a late selection.
-        guard canSelectPlan, tens.count == 1, ones.count == 1,
+        guard canSelectPlan, goalDraft == nil, tens.count == 1, ones.count == 1,
               let next = CalculatorPlan(tens + ones), next.digits != plan.digits else { return }
         plan = next
         // A prior result is not evidence for the newly selected two keys.

@@ -9,58 +9,11 @@ struct DeviceLabView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Label("仅限系统计算器", systemImage: "number.square.fill")
-                            .font(.headline)
-                            .foregroundStyle(.tint)
-                        Text(verbatim: model.plan.progression)
-                            .font(.largeTitle.monospacedDigit().bold())
-                            .accessibilityLabel("目标读数：零、\(model.tens)、\(model.plan.digits)")
-                            .accessibilityIdentifier("lab.progression")
-                        Text("先点 \(model.tens)，再点 \(model.ones)。每次点按后核对读数，不支持其他应用或任务。")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 4)
-                    if model.canSelectPlan {
-                        Picker("十位 · 第一次点按", selection: Binding(
-                            get: { model.tens }, set: { model.select(tens: $0, ones: model.ones) }
-                        )) {
-                            ForEach(CalculatorPlan.allowedTens, id: \.self) { Text($0).tag($0) }
-                        }
-                        .accessibilityIdentifier("lab.tens")
-                        Picker("个位 · 第二次点按", selection: Binding(
-                            get: { model.ones }, set: { model.select(tens: model.tens, ones: $0) }
-                        )) {
-                            ForEach(0...9, id: \.self) { Text(String($0)).tag(String($0)) }
-                        }
-                        .accessibilityIdentifier("lab.ones")
-                        Text("首位 1 和 6 在画面复核中不稳定，暂不支持。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack(spacing: 12) {
-                        if model.phase.isWaiting { ProgressView() }
-                        Text(model.phase.title)
-                            .font(.headline)
-                            .accessibilityIdentifier("lab.phase")
-                        Spacer()
-                    }
-                    Text(verbatim: model.status)
-                        .font(.callout)
-                        .accessibilityIdentifier("lab.status")
-                } header: {
-                    Text("iOS 27 实验版 · 仅限本机")
+                if let draft = model.goalDraft, model.canSelectPlan {
+                    goalEditor(draft)
+                } else {
+                    selectedGoal
                 }
-
-                Section {
-                    controls
-                } header: {
-                    Text(model.phase.step)
-                        .accessibilityIdentifier("lab.progress")
-                }
-
                 Section("操作范围与隐私") {
                     Text("仅按画面匹配，不能可靠核验前台应用身份，可能误识别。验证期间不要切到其他应用或接收敏感通知。")
                     Text("画面只在本机处理，不上传、不存图。验证时 OpenPocket 会短暂进入后台，切回即停止验证。停止连接只关闭本应用的隧道。")
@@ -83,7 +36,7 @@ struct DeviceLabView: View {
             .alert("仅授权本次输入 \(model.plan.digits)？", isPresented: $confirming) {
                 Button("取消", role: .cancel) { resetConsent() }
                 Button("授权并开始") {
-                    guard consent, scenePhase == .active, model.phase == .ready else {
+                    guard consent, scenePhase == .active, model.phase == .ready, model.goalDraft == nil else {
                         return resetConsent()
                     }
                     resetConsent()
@@ -111,6 +64,107 @@ struct DeviceLabView: View {
         }
     }
 
+    @ViewBuilder private var selectedGoal: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("仅限系统计算器", systemImage: "number.square.fill")
+                    .font(.headline)
+                    .foregroundStyle(.tint)
+                Text(verbatim: model.plan.progression)
+                    .font(.largeTitle.monospacedDigit().bold())
+                    .accessibilityLabel("目标读数：零、\(model.tens)、\(model.plan.digits)")
+                    .accessibilityIdentifier("lab.progression")
+                Text("先点 \(model.tens)，再点 \(model.ones)。每次点按后核对读数，不支持其他应用或任务。")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 4)
+            if model.canSelectPlan {
+                Button {
+                    resetConsent()
+                    model.editGoal("")
+                } label: {
+                    Label("用一句话设置目标", systemImage: "text.bubble")
+                }
+                .accessibilityIdentifier("lab.goal.new")
+                Picker("十位 · 第一次点按", selection: Binding(
+                    get: { model.tens }, set: { model.select(tens: $0, ones: model.ones) }
+                )) {
+                    ForEach(CalculatorPlan.allowedTens, id: \.self) { Text($0).tag($0) }
+                }
+                .accessibilityIdentifier("lab.tens")
+                Picker("个位 · 第二次点按", selection: Binding(
+                    get: { model.ones }, set: { model.select(tens: model.tens, ones: $0) }
+                )) {
+                    ForEach(0...9, id: \.self) { Text(String($0)).tag(String($0)) }
+                }
+                .accessibilityIdentifier("lab.ones")
+                Text("首位 1 和 6 在画面复核中不稳定，暂不支持。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 12) {
+                if model.phase.isWaiting { ProgressView() }
+                Text(model.phase.title)
+                    .font(.headline)
+                    .accessibilityIdentifier("lab.phase")
+                Spacer()
+            }
+            Text(verbatim: model.status)
+                .font(.callout)
+                .accessibilityIdentifier("lab.status")
+        } header: {
+            Text("iOS 27 实验版 · 仅限本机")
+        }
+
+        Section {
+            controls
+        } header: {
+            Text(model.phase.step)
+                .accessibilityIdentifier("lab.progress")
+        }
+    }
+
+    @ViewBuilder private func goalEditor(_ draft: String) -> some View {
+        Section {
+            TextField("在系统计算器输入 42 并核对", text: Binding(
+                get: { model.goalDraft ?? "" },
+                set: { if model.goalDraft != nil { model.editGoal($0) } }
+            ), axis: .vertical)
+            .lineLimit(1...3)
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+            .accessibilityIdentifier("lab.goal.text")
+            Text("例如：Enter 42 in the system calculator and verify.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            if let candidate = CalculatorGoal.parse(draft) {
+                Text(verbatim: candidate.progression)
+                    .font(.title2.monospacedDigit().bold())
+                    .accessibilityIdentifier("lab.goal.preview")
+                Button("使用目标 \(candidate.digits)") {
+                    guard scenePhase == .active else { return }
+                    resetConsent()
+                    model.applyGoal(candidate)
+                }
+                .accessibilityIdentifier("lab.goal.apply")
+            } else {
+                Text("请明确要求在系统计算器输入两位数并核对。首位不能是 0、1 或 6，不支持算式或其他操作。")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Button("放弃草稿，返回手动选择", role: .cancel) {
+                resetConsent()
+                model.discardGoal()
+            }
+            .accessibilityIdentifier("lab.goal.discard")
+        } header: {
+            Text("用一句话设置目标")
+        } footer: {
+            Text("只在本机解析，不会启动连接或点按。设置目标后仍需你单独授权。")
+        }
+    }
+
     @ViewBuilder private var controls: some View {
         switch model.phase {
         case .idle, .stopped, .failed, .verified:
@@ -120,6 +174,7 @@ struct DeviceLabView: View {
             Text("请先确认本机已启用开发者模式、开发者服务就绪并已连接 Wi-Fi。按系统提示允许本地网络访问。")
             Text("请本人在系统弹窗中核对并允许 OpenPocket 添加 VPN 配置。此步不读取画面，可能中断现有 VPN。")
             Button(model.phase == .idle ? "启用本机隧道" : "重新启用本机隧道") {
+                guard scenePhase == .active, model.goalDraft == nil, model.canSelectPlan else { return }
                 model.controller.enableTunnel()
             }
             .accessibilityIdentifier("lab.tunnel")
