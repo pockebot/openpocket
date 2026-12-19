@@ -59,6 +59,8 @@ public final class TaskService extends AccessibilityService {
         int proposedWindow;
         ModelClient pending;
         Commands.Step step;
+        GoalPlan automatic;
+        int initialWindow=-1;
         Session(Commands.Plan plan,ModelConfig model,String target,String label) {
             this.plan=plan;
             this.model=model;
@@ -89,6 +91,19 @@ public final class TaskService extends AccessibilityService {
                 && !getPackageName().contentEquals(event.getPackageName())) {
             end("离开目标应用，已停止");
         }
+    }
+
+    void startAuto(GoalPlan goal,String pkg,String label) {
+        if (goal==null || (goal.math ? !"com.google.android.calculator".equals(pkg)
+                : !pkg.equals(getPackageName()+".lab") || !pkg.equals(goal.plan.open)
+                || getPackageManager().checkSignatures(getPackageName(),pkg)
+                    !=android.content.pm.PackageManager.SIGNATURE_MATCH)) {
+            throw new IllegalArgumentException("自动模式仅支持 Google 计算器和同签名 Pocket Lab。");
+        }
+        start(goal.plan,null,pkg,label);
+        session.automatic=goal;
+        accept.setVisibility(View.GONE);
+        next.setVisibility(View.GONE);
     }
 
     void start(Commands.Plan plan, ModelConfig model, String pkg, String name) {
@@ -174,6 +189,14 @@ public final class TaskService extends AccessibilityService {
         if (s==null) return;
         try {
             Screen screen=observe(s).screen;
+            if (s.automatic!=null) {
+                if (s.initialWindow<0) s.initialWindow=screen.windowId;
+                if (!sameAutoContext(s,screen)) { end("应用或读数已变化，自动任务已停止"); return; }
+                if (s.index==s.plan.steps.size()) {
+                    end("自动执行完成 · 结果已核对："+s.automatic.result);
+                    return;
+                }
+            }
             if (s.model!=null) {
                 if (s.index>=ModelConfig.MAX_TURNS) {
                     end("达到模型步骤上限，请手动检查");
@@ -201,6 +224,18 @@ public final class TaskService extends AccessibilityService {
             offer(s,screen,step,item);
         } catch (IllegalArgumentException unsafe) { end(unsafe.getMessage()); }
         catch (RuntimeException changed) { end("无法确认当前页面，已停止"); }
+    }
+
+    private boolean sameAutoContext(Session s,Screen screen) {
+        if (s.initialWindow!=screen.windowId || !active(s)) return false;
+        if (s.index>0) return AutoCheck.verifyPrefix(screen,s.automatic,s.index);
+        if (s.automatic.math) {
+            if (!screen.cleanCalculator()) return false;
+            for (Screen.Item item:screen.items)
+                if (item.identity.startsWith(s.target+":id/formula:") && item.text.isEmpty()) return true;
+            return false;
+        }
+        return screen.items.stream().anyMatch(i -> !i.clickable && !i.editable && i.text.equals("Ready"));
     }
 
     private void askModel(Session s) {
@@ -250,8 +285,36 @@ public final class TaskService extends AccessibilityService {
         s.proposedWindow=screen.windowId;
         s.step=step;
         int count=s.plan==null?ModelConfig.MAX_TURNS:s.plan.steps.size();
+        if (s.automatic!=null) {
+            if (!s.automatic.allows(step,s.index)) { end("步骤超出本次任务"); return; }
+            update("自动执行 · "+s.label+"  "+(s.index+1)+"/"+count+"\n"+details);
+            int cursor=s.index;
+            main.postDelayed(() -> performAutomatic(s,cursor),cursor==0?1400:410);
+            return;
+        }
         description.setText(s.label+"  ·  "+(s.index+1)+"/"+count+"\n"+details);
         arm(s,screen,"批准");
+    }
+
+    private void performAutomatic(Session s,int cursor) {
+        if (session!=s || s.automatic==null || s.index!=cursor || !active(s)) return;
+        try {
+            Frame current=observe(s);
+            if (!sameAutoContext(s,current.screen) || s.proposal==null || !s.proposal.sameFrame(current.screen)
+                    || !s.automatic.allows(s.step,cursor)) {
+                end("操作前画面已变化，已停止"); return;
+            }
+            Screen.Item item=current.screen.resolve(s.step,s.automatic.math);
+            if (!item.sameAs(s.proposedItem) || !active(s)) { end("目标控件已变动"); return; }
+            if (!current.perform(s.step,item)) { end("目标拒绝本步，不会重试"); return; }
+            s.index++;
+            s.proposal=null;
+            s.lastInput=SystemClock.elapsedRealtime();
+            update("自动执行 · 已完成 "+s.index+" 步，正在读取实际结果…");
+            main.postDelayed(() -> {
+                if (session==s && active(s)) afterAction();
+            },s.index==s.plan.steps.size()?1050:670);
+        } catch (RuntimeException failure) { end("自动操作被中断，未重试"); }
     }
 
     private void arm(Session s,Screen screen,String title) {
