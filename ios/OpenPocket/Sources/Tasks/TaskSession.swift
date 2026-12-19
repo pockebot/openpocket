@@ -57,6 +57,7 @@ final class TaskSession {
     enum Phase: String {
         case idle = "准备就绪", planning = "正在规划", waiting = "等待确认"
         case working = "执行中", finished = "已完成", handedOff = "已转交"
+        case replied = "仅回复 · 未执行操作"
         case failed = "未完成", stopped = "已停止"
     }
 
@@ -98,7 +99,7 @@ final class TaskSession {
                     steps = try await makePlan()
                 } catch PlanError.unrecognized {
                     // Never forward mixed or multi-line requests, even in part.
-                    guard !instruction.contains(where: { ";；\n".contains($0) }) else {
+                    guard instruction.rangeOfCharacter(from: PocketPlanner.separators) == nil else {
                         throw PlanError.unrecognized
                     }
                     try Task.checkCancellation()
@@ -189,7 +190,11 @@ final class TaskSession {
             try Task.checkCancellation()
             results.append(output)
         }
-        phase = steps.last?.isHandoff == true ? .handedOff : .finished
+        if steps.count == 1, case .answer = steps.first {
+            phase = .replied
+        } else {
+            phase = steps.last?.isHandoff == true ? .handedOff : .finished
+        }
     }
 
     private func execute(_ action: PocketAction) async throws -> String {

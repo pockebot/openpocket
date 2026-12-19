@@ -17,6 +17,18 @@ enum PlannerTests {
     static func main() async throws {
         let plan = try await PocketPlanner.plan("记笔记 周五开会；添加待办 准备演示\n计算 (12+3)*4;搜索 开会")
         precondition(plan == [.addNote("周五开会"), .addTask("准备演示"), .calculate("(12+3)*4"), .search("开会")])
+        for separator in ["\r", "\r\n", "\u{2028}", "\u{2029}", "\u{0085}"] {
+            let split = try await PocketPlanner.plan("计算 2+2" + separator + "搜索 提示")
+            precondition(split.count == 2)
+            do {
+                _ = try await PocketPlanner.plan("不认识" + separator + "内容", model: .init(
+                    endpoint: URL(string:"http://invalid.local")!, model:"", apiKey:""))
+                preconditionFailure("Forwarded multiline input")
+            } catch PlanError.unrecognized {}
+        }
+        let reply = ["type":"finish","summary":"回答"]
+        precondition((try? ModelPlanner.validate([reply, reply])) == nil)
+        precondition((try? ModelPlanner.validate([reply, ["type":"add_task","text":"不该执行"]])) == nil)
         let device = try await PocketPlanner.plan("计时 30秒")
         precondition(device == [.device("计时 30秒")])
         let map = try await PocketPlanner.plan("打开地图")

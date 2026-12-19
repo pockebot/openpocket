@@ -33,6 +33,7 @@ enum PlanError: LocalizedError {
 }
 
 public enum PocketPlanner {
+    static let separators = CharacterSet.newlines.union(CharacterSet(charactersIn: ";；"))
     public static func calculate(_ expression: String) throws -> String {
         try Arithmetic.result(expression)
     }
@@ -46,13 +47,15 @@ public enum PocketPlanner {
         try Task.checkCancellation()
         let prompt = trim(instruction)
         guard !prompt.isEmpty, prompt.count <= 2000 else { throw PlanError.invalid }
-        let steps = prompt.components(separatedBy: CharacterSet(charactersIn: ";；\n"))
+        let steps = prompt.components(separatedBy: separators)
             .map(trim).filter { !$0.isEmpty }
         guard (1...8).contains(steps.count) else { throw PlanError.invalid }
         let local = try steps.compactMap(localAction)
         if local.count == steps.count { return local }
         // Never send fragments of local instructions, shortcuts or notes to a model as a fallback.
-        guard steps.count == 1, local.isEmpty, let model else { throw PlanError.unrecognized }
+        guard prompt.rangeOfCharacter(from: separators) == nil, local.isEmpty, let model else {
+            throw PlanError.unrecognized
+        }
         return try await ModelPlanner.plan(prompt, using: model)
     }
 

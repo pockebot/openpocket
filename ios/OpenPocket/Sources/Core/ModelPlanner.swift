@@ -81,7 +81,7 @@ enum ModelPlanner {
 
     static func validate(_ actions: [[String:String]]) throws -> [PocketAction] {
         guard (1...8).contains(actions.count) else { throw PlanError.badPlan }
-        return try actions.map { item in
+        return try actions.enumerated().map { index, item in
             guard item.count == 2, let kind = item["type"] else { throw PlanError.badPlan }
             let field = kind == "calculate" ? "expression" : (kind == "finish" ? "summary" : "text")
             let text = PocketPlanner.trim(item[field] ?? "")
@@ -93,7 +93,7 @@ enum ModelPlanner {
             case "calculate":
                 _ = try PocketPlanner.calculate(text)
                 return .calculate(text)
-            case "finish": return .answer(text)
+            case "finish" where index == actions.count - 1: return .answer(text)
             default: throw PlanError.badPlan
             }
         }
