@@ -10,6 +10,7 @@ struct TaskView: View {
     @State private var showSettings = false
     @AppStorage("systemPlanner") private var systemPlanner = false
     @State private var showScreenAssistant = false
+    @State private var showBrowserAssistant = false
     @Environment(LocalWorkspace.self) private var workspace
     @FocusState private var typing: Bool
 
@@ -54,6 +55,7 @@ struct TaskView: View {
                 if dictation.active { dictation.cancel("听写已中断，请核对文字。") }
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
+            .sheet(isPresented: $showBrowserAssistant) { BrowserAgentView() }
             .sheet(isPresented: $showScreenAssistant) {
                 ScreenAssistantView().environment(workspace)
             }
@@ -240,6 +242,14 @@ struct TaskView: View {
                     .frame(maxWidth: .infinity, minHeight: 32)
             }
             .accessibilityIdentifier("screen.open")
+            Button {
+                typing = false
+                showBrowserAssistant = true
+            } label: {
+                Label("网页助手", systemImage: "globe")
+                    .frame(maxWidth: .infinity, minHeight: 32)
+            }
+            .accessibilityIdentifier("browser.open")
         }
         .font(.subheadline.bold())
         .buttonStyle(.bordered)
