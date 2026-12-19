@@ -86,6 +86,8 @@ public final class CoreTest {
         noMatch(screen,multiply);
         check(!screen.sameFrame(new Screen(3)));
         screen.items.add(new Screen.Item("e2","60","","calc:id/history:0",false,false,false,false));
+        screen.items.add(new Screen.Item("e9","60","","calc:id/history_result:0",false,false,false,false));
+        check(!screen.cleanCalculator());
         check(!screen.hasResult("60"));
         screen.items.add(new Screen.Item("e3","1,2","","calc:id/result:1",false,false,false,false));
         check(!screen.hasResult("12"));

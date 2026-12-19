@@ -8,6 +8,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
 import android.provider.CalendarContract;
+import android.provider.Settings;
 import android.graphics.Insets;
 import android.os.Bundle;
 import android.os.Handler;
@@ -28,6 +29,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 public final class MainActivity extends Activity {
@@ -41,6 +43,10 @@ public final class MainActivity extends Activity {
     private TextView activity;
     private boolean demoRunning;
     private AlertDialog demo;
+    private Targets.Target target;
+    private Button targetButton;
+    private Button access;
+    private String seenStatus="";
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -63,6 +69,19 @@ public final class MainActivity extends Activity {
         if (saved != null) goal.setText(saved.getString("goal",""));
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        TaskService service=TaskService.current();
+        if (service!=null) service.cancel("已返回 OpenPocket，任务已停止");
+        access.setText(service==null?"了解并启用无障碍服务":"服务已连接  ·  管理权限");
+        String status=TaskService.lastStatus();
+        if (!status.isEmpty() && !seenStatus.equals(status)) {
+            seenStatus=status;
+            state.setText("最近的应用任务");
+            activity.setText(status);
+        }
+    }
+
     @Override protected void onSaveInstanceState(Bundle out) {
         out.putString("goal",goal.getText().toString());
         super.onSaveInstanceState(out);
@@ -83,6 +102,7 @@ public final class MainActivity extends Activity {
         LinearLayout mode = ui.add(card,ui.stack(true),0);
         ui.flex(mode,ui.label("本地指令",15,TEAL,true),1);
         mode.addView(ui.label("无需账号",13,GRAY,false));
+        targetButton = ui.add(card,ui.button("目标：自动匹配  ·  选择应用",PALE,TEAL,this::pickTarget),10);
         goal = ui.add(card,ui.field("例如：计算 (12+3)*4"),12);
         goal.setMinLines(2);
         goal.setMaxLines(4);
@@ -93,6 +113,7 @@ public final class MainActivity extends Activity {
         ui.flex(controls,ui.button("语音",PEACH,ORANGE,this::speech),1);
         ui.flex(controls,ui.button("预览任务",INK,WHITE,this::preview),2);
         ui.add(card,ui.button("试一试：计算 (12+3) × 4",PAPER,INK,() -> {
+            selectTarget(null);
             goal.setText("计算 (12+3)*4");
             preview();
         }),10);
@@ -103,12 +124,86 @@ public final class MainActivity extends Activity {
         state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         activity = ui.line(body,"计算器演练会在本机逐键执行，并核对最终结果。",14,GRAY,false,6);
         activity.setTextIsSelectable(true);
+        LinearLayout help=ui.card(body,WHITE);
+        ui.line(help,"操作其他应用",17,INK,true,0);
+        ui.line(help,"选好目标后，可输入「点击 计时器；向下浏览」或「输入 你好；检查 你好」。只操作一个前台应用，每一步都要你批准。",14,GRAY,false,8);
+        access=ui.add(help,ui.button("了解并启用无障碍服务",PALE,TEAL,this::explainAccess),10);
+        ui.line(help,"只打开应用可直接输入「打开 应用名」。打开、地图搜索、日历草稿及内置演练无需无障碍权限。",13,GRAY,false,8);
         ui.line(body,"任务内容不会保存到日志。语音输入由系统识别服务处理。",12,GRAY,false,22);
     }
 
     private void useSample(String text) {
+        selectTarget(null);
         goal.setText(text);
         goal.setSelection(goal.length());
+    }
+
+    private void pickTarget() {
+        List<Targets.Target> apps=Targets.list(getPackageManager(),getPackageName());
+        String[] entries=new String[apps.size()+1];
+        entries[0]="自动匹配  ·  默认使用内置计算器";
+        for (int i=0; i<apps.size(); i++) entries[i+1]=apps.get(i).title();
+        new AlertDialog.Builder(this).setTitle("选择本次任务的目标")
+                .setItems(entries,(d,i) -> selectTarget(i==0?null:apps.get(i-1)))
+                .setNegativeButton("取消",null).show();
+    }
+
+    private void selectTarget(Targets.Target app) {
+        target=app;
+        targetButton.setText("目标：" + (target==null?"自动匹配":target.name) + "  ·  选择应用");
+    }
+
+    private void explainAccess() {
+        new AlertDialog.Builder(this).setTitle("由你批准每个动作")
+                .setMessage("系统无障碍权限允许读取屏幕、操作应用。OpenPocket 只在你主动开始跨应用任务后读取指定前台应用的可见控件，并显示审批栏。\n\n本地模式不上传内容。切换应用、锁屏或超时会停止；你也可以随时点「停止」。请勿用于涉及私密数据或交易的页面。\n\n如同意，请在系统设置中选择 OpenPocket 并手动开启。可随时在同一处关闭。若设备限制此设置，请遵守设备政策，使用无需权限的功能。")
+                .setNegativeButton("取消",null)
+                .setPositiveButton("前往设置",(d,w) -> {
+                    try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
+                    catch (ActivityNotFoundException | SecurityException unavailable) { show("请手动打开系统无障碍设置。"); }
+                }).show();
+    }
+
+    private void external(Commands.Plan plan) {
+        if (target==null && plan.open.isEmpty()) {
+            show("请先选择目标应用。");
+            pickTarget();
+            return;
+        }
+        Targets.Target app=Targets.select(Targets.list(getPackageManager(),getPackageName()),plan.open,target);
+        if (plan.isMath() && !Safety.calculator(app.pkg)) throw new IllegalArgumentException("仅在已知的计算器中执行算式。");
+        boolean read=!plan.steps.isEmpty();
+        if (read && TaskService.current()==null) {
+            explainAccess();
+            return;
+        }
+        String message=app.title()+"\n\n"+plan.preview();
+        if (plan.isMath()) message+="\n请确保计算器中没有上次的算式。";
+        if (read) message+="\n\n仅读取此应用的可见控件。每一步均需你批准，不会自动转入其他应用。";
+        new AlertDialog.Builder(this).setTitle(read?"开始跨应用任务？":"打开应用？")
+                .setMessage(message).setNegativeButton("取消",null)
+                .setPositiveButton(read?"打开并预览":"打开",(d,w) -> launch(plan,app)).show();
+    }
+
+    private void launch(Commands.Plan plan, Targets.Target app) {
+        TaskService service=TaskService.current();
+        Intent launch=getPackageManager().getLaunchIntentForPackage(app.pkg);
+        if (launch==null || launch.getComponent()==null || !app.pkg.equals(launch.getComponent().getPackageName())) {
+            show("目标已不可用。");
+            return;
+        }
+        try {
+            if (!plan.steps.isEmpty()) {
+                if (service==null) { show("服务未连接。"); return; }
+                service.start(plan,app.pkg,app.name);
+            }
+            startActivity(launch);
+            state.setText("已请求打开 "+app.name);
+            activity.setText(plan.steps.isEmpty()?"未读取该应用内容。":"切换应用会停止任务。");
+            seenStatus="";
+        } catch (IllegalArgumentException | ActivityNotFoundException | SecurityException failed) {
+            if (service!=null) service.cancel("未能打开目标应用");
+            show("请检查应用及服务是否可用。");
+        }
     }
 
     private void handoff(Handoff request) {
@@ -163,12 +258,13 @@ public final class MainActivity extends Activity {
         try {
             Handoff nativeAction = Handoff.parse(task);
             if (nativeAction != null) {
+                if (target!=null) throw new IllegalArgumentException("系统交接需先将目标设为自动匹配。");
                 handoff(nativeAction);
                 return;
             }
             Commands.Plan plan = Commands.parse(task);
-            if (!plan.isMath() || !plan.open.isEmpty()) {
-                show("内置计算器演练仅支持四则运算。");
+            if (!plan.isMath() || !plan.open.isEmpty() || target!=null) {
+                external(plan);
                 return;
             }
             new AlertDialog.Builder(this)

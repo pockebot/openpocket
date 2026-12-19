@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_explanation">由你指定一个前台应用。任务期间，OpenPocket 读取该应用的可见界面并显示每一步预览；只有点按「批准」才执行点击、填写或滚动。可以随时停止，也可在此关闭服务。不是读屏工具。</string>
+</resources>

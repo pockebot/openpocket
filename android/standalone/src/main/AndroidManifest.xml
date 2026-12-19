@@ -19,6 +19,13 @@
     <application android:label="OpenPocket" android:theme="@style/AppTheme" android:icon="@mipmap/ic_pocket"
         android:allowBackup="false" android:usesCleartextTraffic="false" android:allowClearUserData="true"
         android:fullBackupContent="false" android:supportsRtl="true">
+        <service android:name=".TaskService" android:exported="true"
+            android:label="OpenPocket" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/assistant_service" />
+        </service>
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

@@ -81,9 +81,18 @@ final class Screen {
         return found;
     }
 
+    boolean cleanCalculator() {
+        for (Item item:items) {
+            if (!item.clickable && !item.label().isEmpty()
+                    && !item.label().equals("0") && item.label().matches(".*[0-9].*")) return false;
+        }
+        return true;
+    }
+
     boolean hasResult(String result) {
         for (Item item:items) {
-            if (item.clickable || item.editable || !item.identity.matches("(?i).*:id/[^:]*result[^:]*:.*")) continue;
+            if (item.clickable || item.editable
+                    || !item.identity.matches("(?i)[^:]+:id/(result|result_final|result_preview|result_view):.*")) continue;
             String t=Safety.normalized(item.label()).replace('−','-');
             if (t.equals(result) || t.equals("="+result) || t.equals("= "+result)) return true;
         }

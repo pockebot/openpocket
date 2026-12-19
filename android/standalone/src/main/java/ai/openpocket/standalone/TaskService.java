@@ -1,0 +1,303 @@
+package ai.openpocket.standalone;
+
+import static ai.openpocket.standalone.Ui.*;
+
+import android.accessibilityservice.AccessibilityService;
+import android.app.KeyguardManager;
+import android.content.Intent;
+import android.graphics.PixelFormat;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.util.List;
+
+/**
+ * Main-looper-only session. Idle service events never request a window or a node.
+ * A proposal is bound to a target, window and exact observation. No coordinate fallback.
+ */
+public final class TaskService extends AccessibilityService {
+    private static TaskService connected;
+    private static String lastStatus = "";
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private Session session;
+    private LinearLayout panel;
+    private Button accept, stop;
+    private TextView description;
+    private WindowManager.LayoutParams position;
+
+    static TaskService current() { return connected; }
+    static String lastStatus() { return lastStatus; }
+
+    static final class Session {
+        final Commands.Plan plan;
+        final String target;
+        final String label;
+        final long started = SystemClock.elapsedRealtime();
+        long lastInput = started;
+        long approvalAvailableAt;
+        int index;
+        boolean entered;
+        Screen proposal;
+        Screen.Item proposedItem;
+        Commands.Step step;
+        Session(Commands.Plan plan,String target,String label) {
+            this.plan=plan;
+            this.target=target;
+            this.label=label;
+        }
+    }
+
+    @Override protected void onServiceConnected() {
+        super.onServiceConnected();
+        connected=this;
+    }
+    @Override public void onInterrupt() { cancel("无障碍服务已中断"); }
+    @Override public boolean onUnbind(Intent intent) {
+        cancel("服务已关闭");
+        if (connected==this) connected=null;
+        return super.onUnbind(intent);
+    }
+    @Override public void onDestroy() {
+        cancel("服务已关闭");
+        if (connected==this) connected=null;
+        super.onDestroy();
+    }
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        Session s=session;
+        if (s==null || !s.entered || event.getEventType()!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        if (event.getPackageName()!=null && !s.target.contentEquals(event.getPackageName())
+                && !getPackageName().contentEquals(event.getPackageName())) {
+            end("离开目标应用，已停止");
+        }
+    }
+
+    void start(Commands.Plan plan, String pkg, String name) {
+        if (connected!=this || session!=null) throw new IllegalArgumentException("服务不可用或已有任务。");
+        if (Safety.blockedPackage(pkg) || getPackageName().equals(pkg) || Safety.sensitive(name)
+                || (plan.isMath() && !Safety.calculator(pkg)) || plan.steps.isEmpty()) {
+            throw new IllegalArgumentException("不支持该目标或任务。");
+        }
+        main.removeCallbacksAndMessages(null);
+        hide();
+        session=new Session(plan,pkg,name);
+        try {
+            showPanel();
+            update("等待 " + name + " 进入前台…");
+            main.postDelayed(this::enter,450);
+            main.postDelayed(this::watch,1000);
+        } catch (RuntimeException e) {
+            cancel("无法显示审批栏");
+            throw new IllegalArgumentException("无法显示审批栏，未启动任务。");
+        }
+    }
+
+    private boolean unlocked() {
+        return getSystemService(PowerManager.class).isInteractive()
+                && !getSystemService(KeyguardManager.class).isKeyguardLocked();
+    }
+
+    private void watch() {
+        Session s=session;
+        if (s==null) return;
+        long now=SystemClock.elapsedRealtime();
+        if (now-s.started>300000 || now-s.lastInput>90000 || !unlocked()
+                || panel==null || !panel.isShown()) {
+            end("超时、锁屏或审批栏不可见");
+            return;
+        }
+        if (s.entered && targetRoot(s)==null) {
+            end("目标不在前台，已停止");
+            return;
+        }
+        main.postDelayed(this::watch,1000);
+    }
+
+    private AccessibilityNodeInfo targetRoot(Session s) {
+        if (!unlocked()) return null;
+        try {
+            List<AccessibilityWindowInfo> windows=getWindows();
+            for (AccessibilityWindowInfo window:windows) {
+                if (!window.isFocused()) continue;
+                if (window.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION || !window.isActive()
+                        || window.isInPictureInPictureMode()) return null;
+                AccessibilityNodeInfo root=window.getRoot();
+                if (root==null || root.getPackageName()==null || !s.target.contentEquals(root.getPackageName())) return null;
+                return root;
+            }
+        } catch (RuntimeException unreadable) {
+            return null;
+        }
+        return null;
+    }
+
+    private void enter() {
+        Session s=session;
+        if (s==null) return;
+        if (targetRoot(s)==null) {
+            if (SystemClock.elapsedRealtime()-s.started>20000) end("未进入指定应用，已停止");
+            else main.postDelayed(this::enter,450);
+            return;
+        }
+        s.entered=true;
+        main.postDelayed(this::propose,500);
+    }
+
+    private Frame observe(Session s) {
+        AccessibilityNodeInfo root=targetRoot(s);
+        if (root==null) throw new IllegalArgumentException("目标不在前台，已停止。");
+        return new Frame(s.target,root);
+    }
+
+    private void propose() {
+        Session s=session;
+        if (s==null) return;
+        try {
+            Screen screen=observe(s).screen;
+            if (s.index==s.plan.steps.size()) {
+                if (s.plan.isMath()) {
+                    if (!screen.hasResult(s.plan.result)) end("未在结果栏核对到预期数值，请手动检查");
+                    else end("结果已核对：" + s.plan.result);
+                } else end("步骤已执行，请核对实际效果");
+                return;
+            }
+            if (s.plan.isMath() && s.index==0 && !screen.cleanCalculator()) {
+                throw new IllegalArgumentException("请先手动清空当前算式，保留历史记录，再重试。");
+            }
+            Commands.Step step=s.plan.steps.get(s.index);
+            Screen.Item item=screen.resolve(step,s.plan.isMath());
+            offer(s,screen,step,item);
+        } catch (IllegalArgumentException unsafe) { end(unsafe.getMessage()); }
+        catch (RuntimeException changed) { end("无法确认当前页面，已停止"); }
+    }
+
+    private void offer(Session s, Screen screen, Commands.Step step, Screen.Item item) {
+        String details=step.title();
+        if (step.kind==Commands.Kind.TYPE) {
+            if (!item.editable || !item.text.isEmpty() || (item.description.isEmpty() && !item.focused)) {
+                throw new IllegalArgumentException("只填写明确、空白的普通文本框，已有内容不会覆盖。");
+            }
+            details=details+" → " + (item.description.isEmpty()?"当前焦点输入框":"「"+item.description+"」");
+        }
+        s.proposal=screen;
+        s.proposedItem=item;
+        s.step=step;
+        s.approvalAvailableAt=SystemClock.elapsedRealtime()+500;
+        description.setText(s.label+"  ·  "+(s.index+1)+"/"+s.plan.steps.size()+"\n"+details);
+        accept.setText("批准");
+        main.postDelayed(() -> {
+            if (s==session && s.proposal==screen) {
+                accept.setEnabled(true);
+                accept.setAlpha(1f);
+            }
+        },500);
+    }
+
+    private void approve() {
+        Session s=session;
+        if (s==null || s.proposal==null || !accept.isEnabled()
+                || SystemClock.elapsedRealtime()<s.approvalAvailableAt) return;
+        update("正在核对并执行…");
+        try {
+            Frame frame=observe(s);
+            if (!s.proposal.sameFrame(frame.screen)) {
+                end("预览后页面有变，未执行该步");
+                return;
+            }
+            Screen.Item item=frame.screen.byId(s.proposedItem.id);
+            if (!frame.perform(s.step,item)) {
+                end("控件拒绝操作，未重试");
+                return;
+            }
+            s.lastInput=SystemClock.elapsedRealtime();
+            s.index++;
+            s.proposal=null;
+            update("已执行 " + s.index + " 步，正在核对…");
+            main.postDelayed(this::afterAction,650);
+        } catch (IllegalArgumentException unsafe) { end(unsafe.getMessage()); }
+        catch (RuntimeException changed) { end("无法确认执行状态，请手动核对"); }
+    }
+
+    private void afterAction() {
+        Session s=session;
+        if (s==null) return;
+        try {
+            if (s.step.kind==Commands.Kind.TYPE) {
+                Screen.Item current=observe(s).screen.byId(s.proposedItem.id);
+                if (!current.editable || !current.text.equals(s.step.value)) {
+                    end("无法确认文字已填写，未重试");
+                    return;
+                }
+            }
+            propose();
+        } catch (RuntimeException changed) { end("无法核对更新后的界面，已停止"); }
+    }
+
+    void cancel(String reason) {
+        if (session!=null) lastStatus=reason+"  ·  已执行 "+session.index+" 步";
+        session=null;
+        main.removeCallbacksAndMessages(null);
+        hide();
+    }
+
+    private void end(String reason) {
+        if (session==null) return;
+        lastStatus=reason+"  ·  已执行 "+session.index+" 步";
+        session=null;
+        main.removeCallbacksAndMessages(null);
+        update(lastStatus);
+        accept.setVisibility(View.GONE);
+        stop.setText("关闭");
+        main.postDelayed(this::hide,9000);
+    }
+
+    private void update(String text) {
+        description.setText(text);
+        accept.setText("等待");
+        accept.setEnabled(false);
+        accept.setAlpha(.5f);
+    }
+
+    private void showPanel() {
+        Ui ui=new Ui(this);
+        panel=ui.stack(false);
+        panel.setPadding(ui.dp(14),ui.dp(10),ui.dp(14),ui.dp(10));
+        panel.setBackground(ui.shape(INK,18));
+        description=ui.line(panel,"",15,WHITE,true,0);
+        description.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        LinearLayout row=ui.add(panel,ui.stack(true),6);
+        stop=ui.button("停止",WHITE,RED,() -> cancel("手动停止"));
+        ui.flex(row,stop,1);
+        ui.flex(row,ui.button("换边",INK,WHITE,() -> {
+            position.gravity=position.gravity==Gravity.BOTTOM?Gravity.TOP:Gravity.BOTTOM;
+            try { getSystemService(WindowManager.class).updateViewLayout(panel,position); }
+            catch (RuntimeException lost) { cancel("审批栏不可用"); }
+        }),1);
+        accept=ui.button("批准",PEACH,ORANGE,this::approve);
+        ui.flex(row,accept,1);
+        position=new WindowManager.LayoutParams(-1,-2,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                | WindowManager.LayoutParams.FLAG_SECURE,PixelFormat.TRANSLUCENT);
+        position.setTitle("OpenPocket");
+        position.gravity=Gravity.BOTTOM;
+        getSystemService(WindowManager.class).addView(panel,position);
+    }
+
+    private void hide() {
+        if (panel!=null) {
+            try { getSystemService(WindowManager.class).removeViewImmediate(panel); }
+            catch (IllegalArgumentException alreadyRemoved) { /* service unbound */ }
+            panel=null;
+        }
+    }
+}
