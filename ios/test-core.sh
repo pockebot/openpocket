@@ -8,7 +8,7 @@ run() {
     local name=$1
     shift
     xcrun swiftc -swift-version 5 "$@" -o "$work/$name"
-    "$work/$name"
+    /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' "$work/$name"
     unlink "$work/$name"
 }
 run arithmetic "$src"/Core/Arithmetic.swift PlannerTests/ArithmeticTests.swift
@@ -17,6 +17,7 @@ run integration "$src"/{Core,Integrations}/*.swift IntegrationTests/DeviceIntegr
 run transport "$src"/{Core,Integrations}/*.swift PlannerTests/TransportTests.swift
 run screen "$src"/Screen/ScreenReader.swift PlannerTests/ScreenTests.swift
 run skills "$src"/Skills/MobileSkill.swift PlannerTests/SkillTests.swift
+run workspace "$src"/Workspace/LocalWorkspace.swift PlannerTests/WorkspaceTests.swift
 run browser "$src"/Browser/BrowserPlan.swift BrowserTests/BrowserPlanTests.swift
 run reader "$src"/Browser/{BrowserPlan,ReaderPage}.swift BrowserTests/ReaderTransportTests.swift
 rmdir "$work"
