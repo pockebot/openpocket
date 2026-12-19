@@ -50,6 +50,7 @@ public final class TaskService extends AccessibilityService {
         boolean entered;
         Screen proposal;
         Screen.Item proposedItem;
+        int proposedWindow;
         Commands.Step step;
         Session(Commands.Plan plan,String target,String label) {
             this.plan=plan;
@@ -156,7 +157,7 @@ public final class TaskService extends AccessibilityService {
     private Frame observe(Session s) {
         AccessibilityNodeInfo root=targetRoot(s);
         if (root==null) throw new IllegalArgumentException("目标不在前台，已停止。");
-        return new Frame(s.target,root);
+        return new Frame(s.target,root,s.plan.isMath());
     }
 
     private void propose() {
@@ -191,6 +192,7 @@ public final class TaskService extends AccessibilityService {
         }
         s.proposal=screen;
         s.proposedItem=item;
+        s.proposedWindow=screen.windowId;
         s.step=step;
         s.approvalAvailableAt=SystemClock.elapsedRealtime()+500;
         description.setText(s.label+"  ·  "+(s.index+1)+"/"+s.plan.steps.size()+"\n"+details);
@@ -233,8 +235,10 @@ public final class TaskService extends AccessibilityService {
         if (s==null) return;
         try {
             if (s.step.kind==Commands.Kind.TYPE) {
-                Screen.Item current=observe(s).screen.byId(s.proposedItem.id);
-                if (!current.editable || !current.text.equals(s.step.value)) {
+                Screen latest=observe(s).screen;
+                Screen.Item current=latest.byId(s.proposedItem.id);
+                if (s.proposedWindow!=latest.windowId || !current.identity.equals(s.proposedItem.identity)
+                        || !current.editable || !current.text.equals(s.step.value)) {
                     end("无法确认文字已填写，未重试");
                     return;
                 }

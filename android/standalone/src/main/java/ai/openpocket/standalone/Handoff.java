@@ -5,7 +5,7 @@ import java.util.regex.Pattern;
 
 /** Explicit, user-reviewed one-shot handoffs; these never run inside the observation loop. */
 final class Handoff {
-    private static final Pattern MAP = Pattern.compile("(?i)^(?:地图搜(?:索)?|地图查找|map\\s+)(.+)$");
+    private static final Pattern MAP = Pattern.compile("(?i)^(?:在?地图搜(?:索)?|地图查找|map\\s+)(.*)$");
     private static final Pattern CALENDAR = Pattern.compile("(?i)^(?:日历草稿|新建日程|calendar\\s+)(.+)$");
     final boolean map;
     final String value;

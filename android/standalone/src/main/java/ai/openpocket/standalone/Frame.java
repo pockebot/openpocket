@@ -12,11 +12,13 @@ import java.util.List;
 final class Frame {
     final Screen screen;
     private final String target;
+    private final boolean calculator;
     private final List<AccessibilityNodeInfo> bindings = new ArrayList<>();
     private int visited;
 
-    Frame(String target, AccessibilityNodeInfo root) {
+    Frame(String target, AccessibilityNodeInfo root, boolean math) {
         this.target = target;
+        calculator = math && Safety.calculator(target);
         screen = new Screen(root.getWindowId());
         collect(root,0);
         if (screen.items.isEmpty()) throw new IllegalArgumentException("未发现可读取的可见控件。");
@@ -43,9 +45,12 @@ final class Frame {
                     || (android.os.Build.VERSION.SDK_INT>=34 && n.isAccessibilityDataSensitive())) {
                 throw new IllegalArgumentException("页面含有受保护的控件，已停止。");
             }
-            String text = value(n.getText());
+            String text = n.isEditable() && n.getText()!=null ? n.getText().toString() : value(n.getText());
             String desc = value(n.getContentDescription());
             String hint = value(n.getHintText());
+            if (calculator && !n.isEditable() && n.isClickable() && n.getChildCount()==0
+                    && value(n.getViewIdResourceName()).equals(target+":id/del")
+                    && text.isEmpty() && hint.isEmpty() && desc.matches("(?i)delete|删除")) return;
             if (text.length()>240 || desc.length()>240 || hint.length()>240
                     || Safety.sensitive(text) || Safety.sensitive(desc) || Safety.sensitive(hint)) {
                 throw new IllegalArgumentException("界面可能包含私密信息或高风险操作，已停止。");
