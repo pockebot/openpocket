@@ -2,6 +2,30 @@ import Foundation
 
 @main
 enum PairingEndpointTests {
+    private static func checkChoice() {
+        // Both pending and committed records count as occupied, even if not connectable.
+        let cases: [(original: Int, comparison: Int, normal: PairingChoice, requested: PairingChoice)] = [
+            (0, 0, .original, .comparison),
+            (1, 0, .original, .blocked),
+            (0, 1, .comparison, .blocked),
+            (1, 1, .blocked, .blocked),
+            (2, 0, .blocked, .blocked),
+            (0, 2, .blocked, .blocked),
+            (2, 1, .blocked, .blocked),
+            (1, 2, .blocked, .blocked),
+            (2, 2, .blocked, .blocked)
+        ]
+        for test in cases {
+            for request in [false, true] {
+                let choice = PairingChoice.select(original: test.original, comparison: test.comparison,
+                                                  requestComparison: request)
+                precondition(choice == (request ? test.requested : test.normal),
+                             "Unexpected vault choice for \(test.original), \(test.comparison), request=\(request)")
+            }
+        }
+        print("PASS: 18 pairing vault choices (empty, unique, conflicting, comparison blocked when occupied)")
+    }
+
     @MainActor
     private static func checkResolution() {
         // TXT encoding and decoding only: never instantiate a resolver or open a socket.
@@ -21,6 +45,7 @@ enum PairingEndpointTests {
     }
 
     static func main() {
+        checkChoice()
         checkResolution()
         let suite = "OpenPocket.EndpointTests." + UUID().uuidString
         let store = UserDefaults(suiteName: suite)!
