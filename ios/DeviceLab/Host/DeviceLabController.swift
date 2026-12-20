@@ -118,7 +118,10 @@ final class DeviceLabController {
         case .developerModeDisabled: return "本机开发者模式不可用，请检查系统设置。"
         case .deviceLocked: return "设备已锁定，请解锁后重试。"
         case .deviceBusy: return "设备服务正忙，请先结束其他控制会话。"
-        case .developerImageUnavailable, .developerImageIncompatible: return "本机开发者服务未就绪，请在 Xcode 中检查设备支持。"
+        case .developerImageUnavailable:
+            return "未找到已准备好的开发者镜像。请用兼容的 Xcode 准备此设备，无需重配。"
+        case .developerImageIncompatible:
+            return "开发者镜像缺少必需服务或不兼容。请用 Xcode 27 的 Device Hub 准备此 iPhone，保留当前配对。"
         case .corruptPairingRecord: return "本机配对记录无法读取或保存，未自动删除任何记录。"
         case .peerAuthenticationFailed: return "本机配对身份验证失败，未建立连接。"
         case .malformedDeviceAnnouncement, .unsupportedProtocolVersion: return "本机服务信息或协议版本不兼容。"
@@ -350,6 +353,7 @@ final class DeviceLabController {
 
     private func observe(_ opened: DeviceSession, _ id: UUID) {
         events = Task { [weak self] in
+            var stage = "建立会话"
             do {
                 for try await update in opened.events {
                     guard let self, generation == id, !Task.isCancelled else { return }
@@ -358,19 +362,39 @@ final class DeviceLabController {
                         return
                     }
                     switch update.event {
+                    case .phaseChanged(let phase):
+                        switch phase {
+                        case .locating: stage = "定位本机"
+                        case .verifyingPairing: stage = "验证配对记录"
+                        case .openingTunnel: stage = "建立开发者连接"
+                        case .discoveringServices: stage = "发现开发者服务"
+                        case .preparingDeveloperServices: stage = "检查开发者模式和镜像"
+                        case .startingDisplay: stage = "启动显示或输入服务"
+                        case .capturingScreenshot: stage = "接收本机画面"
+                        case .ready: stage = "会话运行"
+                        @unknown default: stage = "设备会话"
+                        }
+                        if view?.phase == .starting { set(.starting, stage + "…") }
                     case .hidReadinessChanged(let ready):
                         inputReady = ready == .ready
                         runtime?.updateInputReadiness(inputReady)
                         if !inputReady && view?.phase != .starting {
                             end(.failed, "输入服务已断开，已停止。"); return
                         }
-                    case .ended:
-                        end(.failed, "连接中断，未验证结果。"); return
+                    case .ended(let error):
+                        let reason = error.map { Self.connectionMessage($0, fallback: "连接中断，未验证结果。") }
+                            ?? "设备已结束会话，未验证结果。"
+                        end(.failed, stage + "：" + reason)
+                        return
                     default: break
                     }
                 }
-            } catch {}
-            if let self, generation == id { end(.failed, "开发者服务已结束。") }
+            } catch {
+                guard let self, generation == id, !Task.isCancelled else { return }
+                end(.failed, stage + "：" + Self.connectionMessage(error, fallback: "开发者服务中断，未验证结果。"))
+                return
+            }
+            if let self, generation == id { end(.failed, stage + "：开发者服务已结束。") }
         }
 
 
@@ -400,7 +424,17 @@ final class DeviceLabController {
                     feed.receive(frame, inputReady: inputReady, into: runtime)
                 }
             }
-            if let self, generation == id { end(.failed, "画面流已停止，未确认结果。") }
+            guard let self, generation == id, !Task.isCancelled else { return }
+            // The transport queues .ended(error) before closing its frame
+            // stream, but these two main-actor consumers may resume in either
+            // order. Never keep a live task armed to wait for diagnostics.
+            if view?.phase == .starting {
+                lastFrame = nil
+                inputReady = false
+                do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                guard generation == id, !Task.isCancelled else { return }
+            }
+            end(.failed, "画面流已停止，未确认结果。")
         }
     }
 
