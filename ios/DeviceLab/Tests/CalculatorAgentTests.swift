@@ -175,6 +175,19 @@ enum CalculatorAgentTests {
         precondition(recovered.display == "0")
         let readings = [labels[10]] + Array(labels.prefix(10))
         let minimal = Array(digits.prefix(4)) + [labels[11], labels[12]]
+        let missingOperator = Array(minimal.dropLast())
+        // A measured five-button rail accounts for missing OCR operator
+        // tokens only. It must not stand in for a clear key, digit or value.
+        let dark = try CalculatorLabels.reconcile(missingOperator, with: readings, aspect: 0.46, measuredOperators: true)
+        precondition(dark.1.count == 10 && dark.0.display == "0")
+        for invalid in [Array(missingOperator.dropFirst()), Array(missingOperator.dropLast()),
+                        missingOperator + [ScreenText("8", x: 0.91, y: 0.345)],
+                        missingOperator + [ScreenText("1", x: 0.148, y: 0.557)],
+                        missingOperator + [ScreenText("Notes", x: 0.5, y: 0.13)],
+                        missingOperator + [ScreenText("+", x: 0.853, y: 0.449)]] {
+            precondition((try? CalculatorLabels.reconcile(invalid, with: readings,
+                                                          aspect: 0.46, measuredOperators: true)) == nil)
+        }
         let partial = try CalculatorLabels.reconcile(minimal, with: readings, aspect: 0.46)
         precondition(partial.0.display == "0" && partial.1.count == 10)
         let sparse = Array(minimal.dropFirst())
