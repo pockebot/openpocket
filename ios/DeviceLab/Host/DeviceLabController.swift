@@ -345,6 +345,9 @@ final class DeviceLabController {
                                  configuration: VisualAgent.limits(for: goal))
         } else {
             guard visualKey == nil else { end(.failed, "执行模式不一致。"); return }
+            guard OfflineReceipt.write(runID: id, reason: .armed) else {
+                end(.failed, "无法保存离线验收标记，未执行。"); return
+            }
             run = CellUseRuntime(runID: id, session: session, agent: CalculatorAgent(plan: plan),
                                  configuration: CalculatorAgent.limits)
         }
@@ -356,7 +359,9 @@ final class DeviceLabController {
                self.tunnel.status == .connected, UIApplication.shared.isProtectedDataAvailable,
                VisualAgent.verified(snapshot, goal: goal) {
                 self.end(.verified, "模型已读回 \(goal.result)，与本机核算相符。\(snapshot.acceptedTapCount) 次点按，\(snapshot.observations.count) 帧。请在系统计算器核实。")
-            } else if goal == nil, CalculatorAgent.verified(snapshot) {
+            } else if goal == nil, self.background, self.fresh, self.inputReady,
+                      self.tunnel.status == .connected, UIApplication.shared.isProtectedDataAvailable,
+                      CalculatorAgent.verified(snapshot) {
                 self.end(.verified, "画面已核对 \(plan.progression)。请在系统计算器再次核实。")
             } else {
                 let reason: String
@@ -480,6 +485,13 @@ final class DeviceLabController {
     }
 
     private func end(_ final: DeviceLabModel.Phase, _ message: String) {
+        var reported = true
+        if visual == nil, let snapshot = runtime?.snapshot {
+            let reason: OfflineReceipt.Reason = final == .verified && CalculatorAgent.verified(snapshot)
+                ? .verified : final == .stopped ? .stopped : .failed
+            reported = OfflineReceipt.write(runID: generation, observations: snapshot.observations.count,
+                                            acceptedTaps: snapshot.acceptedTapCount, reason: reason)
+        }
         armDeadline = nil
         generation = UUID()
         let opened = session
@@ -503,7 +515,7 @@ final class DeviceLabController {
         clearNotice()
         tunnel.disconnect()
         // Publish before iOS can suspend us, even if teardown is delayed.
-        set(final, message)
+        set(reported ? final : .failed, reported ? message : "回执写入失败，请直接核对计算器，不要重复操作。")
         operation = nil
         events = nil
         frames = nil

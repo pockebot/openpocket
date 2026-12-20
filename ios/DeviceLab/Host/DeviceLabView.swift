@@ -32,7 +32,7 @@ struct DeviceLabView: View {
                 Section("操作范围与隐私") {
                     Text("仅按画面匹配，不能可靠核验前台应用身份，可能误识别。验证期间不要切到其他应用或接收敏感通知。")
                     if model.visualMode { Text(visualDisclosure) }
-                    else { Text("离线模式：画面只在本机处理，不上传、不存图。") }
+                    else { Text("离线模式：画面只在本机处理，不上传、不存图。仅在本机缓存最近一次测试的编号、版本、时间、观察与点按次数及状态。") }
                     Text("验证时 OpenPocket 会短暂进入后台，切回即停止。停止连接只关闭本应用的隧道。")
                 }
                 .font(.subheadline)
