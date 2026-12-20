@@ -281,6 +281,12 @@ struct DeviceLabView: View {
             Text("只在本机系统设置中输入配对码。若同意通知，切到设置后可能临时显示配对码，请留意锁屏隐私。不要转发或告诉他人。")
             Button("与本机配对") { model.controller.pair() }
                 .accessibilityIdentifier("lab.pair")
+            if model.canCompare {
+                Text("仅用于排查重复配对无响应。独立测试身份只试一次，保留原身份。若有已配对或待确认的记录则不启动。")
+                    .font(.footnote)
+                Button("用新身份对照配对一次") { model.controller.comparePairing() }
+                    .accessibilityIdentifier("lab.compare")
+            }
         case .pairing:
             if model.visualMode, let check = model.pairingCheck {
                 Text(verbatim: check.rawValue).font(.callout)

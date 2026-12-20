@@ -25,7 +25,8 @@ final class DeviceLabController {
     private var advertisedName = ""
     private var pairingEndpoint: PairingEndpoint?
     private var resolution: PairingResolution?
-    private let persistence = PairingPersistenceClient.live(descriptor: .pairingVault(service: "ai.openpocket.mobile.lab"))
+    private var persistence: PairingPersistenceClient?
+    private static let comparisonUsed = "OpenPocket.deviceLab.comparisonStarted"
     private var client: DeviceHubClient?
     private var target: DeviceID?
     private var session: DeviceSession?
@@ -65,7 +66,7 @@ final class DeviceLabController {
         }
     }
 
-    private func localClient(liveVideo: Bool) throws -> DeviceHubClient {
+    private func localClient(liveVideo: Bool, persistence: PairingPersistenceClient) throws -> DeviceHubClient {
         let route = try ConnectionRoute(mode: .localVPN, peer: TunnelConfiguration.standard.deviceAddress)
         // Pairing uses a device-initiated Bonjour listener, not the control
         // route. RoutedNativeClient still requires the tunnel for all sessions.
@@ -130,22 +131,60 @@ final class DeviceLabController {
 
     func preparePairing() {
         guard mayStart, let view, !view.visualMode || view.visualGoal != nil else { return }
+        checkVaults(view, comparison: false)
+    }
+
+    func comparePairing() {
+        guard let view, view.phase == .unpaired, !view.visualMode, view.canCompare,
+              UIApplication.shared.applicationState == .active,
+              !UserDefaults.standard.bool(forKey: Self.comparisonUsed) else { return }
+        checkVaults(view, comparison: true)
+    }
+
+    private func checkVaults(_ view: DeviceLabModel, comparison: Bool) {
         let liveVideo = view.visualMode
         let id = UUID()
         generation = id
         view.pairingCheck = nil
+        view.canCompare = false
         set(.checking, "正在检查此应用的本机配对记录，不会读取画面。")
         limit(15, "本机配对检查超时。")
         operation = Task { [weak self] in
             guard let self else { return }
             do {
-                let local = try localClient(liveVideo: liveVideo)
+                // Fresh stores force fresh Keychain reads. pairingRecords
+                // includes pending records and never generates an identity.
+                let original = PairingPersistenceClient.live(descriptor: .pairingVault(service: "ai.openpocket.mobile.lab"))
+                let alternate = PairingPersistenceClient.live(descriptor: .pairingVault(service: "ai.openpocket.mobile.lab.comparison-v1"))
+                let a = try await original.pairingRecords().count
+                let b = try await alternate.pairingRecords().count
+                guard generation == id, !Task.isCancelled else { return }
+                let vault: PairingPersistenceClient
+                switch PairingChoice.select(original: a, comparison: b, requestComparison: comparison) {
+                case .blocked:
+                    end(.failed, "已有配对或记录冲突，未创建测试身份，未更改任何记录。")
+                    return
+                case .original: vault = original
+                case .comparison: vault = alternate
+                }
+                persistence = vault
+                let local = try localClient(liveVideo: liveVideo, persistence: vault)
                 let devices = try await local.pairedDevices()
                 guard generation == id, !Task.isCancelled else { return }
                 client = local
                 timeout?.cancel()
                 if devices.isEmpty {
                     set(.unpaired, "请先配对本机。此步骤不会开启 VPN。")
+                    if comparison {
+                        guard UIApplication.shared.applicationState == .active else {
+                            end(.stopped, "已切到后台，未启动对照配对。")
+                            return
+                        }
+                        UserDefaults.standard.set(true, forKey: Self.comparisonUsed)
+                        pair()
+                    } else {
+                        view.canCompare = !liveVideo && !UserDefaults.standard.bool(forKey: Self.comparisonUsed)
+                    }
                 } else if devices.count == 1, let device = devices.first, device.pairingState == .paired {
                     target = device.id
                     set(.needsTunnel, "已有本机配对，请启用内置隧道。")
@@ -210,7 +249,7 @@ final class DeviceLabController {
 
     func pair() {
         guard view?.phase == .unpaired, UIApplication.shared.applicationState == .active else { return }
-        guard let client, let endpoint = pairingEndpoint else { return }
+        guard let client, let endpoint = pairingEndpoint, let persistence else { return }
         let id = generation
         set(.pairing, "请留在本页，核对通知和本地网络权限，等待显示「已可发现」。")
         limit(90, "未能发布配对服务，请检查本地网络授权和 Wi-Fi。")
@@ -586,6 +625,7 @@ final class DeviceLabController {
         inputReady = false
         lastFrame = nil
         client = nil
+        persistence = nil
         stopResolution()
         pairingRecorder = nil
         advertisedName = ""
