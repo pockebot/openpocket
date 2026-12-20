@@ -53,6 +53,8 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash ios/DeviceLab/Comp
 
 第 10 版现场复现：已认证、进入开发者连接并收到服务目录，随后返回 `developer_image_incompatible` / `developer_readiness`，没有进入打开输入服务阶段。此时不能靠重复配对解决。第 11 版将连接阶段和标准化错误显示在界面，不输出底层错误载荷。
 
+这台设备从 Xcode 26.6 的 `17F113` 换到 Xcode 27.3 的 `27C47` 后，保持已有配对和第 11 版安装，真机已收到输入就绪事件与多张连续的本地画面；用户确认就绪。开发镜像由 Apple 工具准备，App 不下载或替换它。
+
 在已有 Apple 开发环境的 Mac 上，指定选用的 Xcode，并只读检查当前挂载的开发者镜像：
 
 ```sh
