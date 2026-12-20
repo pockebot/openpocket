@@ -83,7 +83,7 @@ struct DeviceLabView: View {
                             .font(.system(size: 48, weight: .bold, design: .monospaced))
                             .minimumScaleFactor(0.5).lineLimit(1)
                             .privacySensitive().textSelection(.disabled)
-                        Text("请立即切回本机设置，输入以上六位数。不要转发。")
+                        Text("只在本机系统设置明确要求「配对码」时输入以上六位数。不要转发。")
                             .multilineTextAlignment(.center)
                         Button("停止配对", role: .cancel) { model.controller.stop() }
                     }
@@ -277,12 +277,18 @@ struct DeviceLabView: View {
             Text("等待系统授权和本机隧道连接。请留在此页。")
         case .unpaired:
             Text("本机 OpenPocket 使用 DeviceHub 的电脑配对协议，设置中可能显示电脑图标。只选本次的 OpenPocket 短名称，不用连接电脑。")
-            Text("点按后请先留在本页，核对本地网络权限。等到显示「已可发现」再切到本机设置。")
+            Text("点按后先留在本页，核对本地网络权限。等「已可发现」且本机广播一致，再切到本机设置。")
             Text("只在本机系统设置中输入配对码。若同意通知，切到设置后可能临时显示配对码，请留意锁屏隐私。不要转发或告诉他人。")
             Button("与本机配对") { model.controller.pair() }
                 .accessibilityIdentifier("lab.pair")
         case .pairing:
-            Text("请按上方状态提示操作。如果设置要求配对码而未见通知，请切回本页查看。只在本机设置中输入。")
+            if model.visualMode, let check = model.pairingCheck {
+                Text(verbatim: check.rawValue).font(.callout)
+            }
+            Text("先看清系统页标题").font(.headline)
+            Text("① 若苹果「设置」要求 iPhone 密码：这是设备身份验证，此时可能还没有配对码。仅由本人在确认可信的系统页面完成。")
+            Text("② 若系统要求配对码：才使用本次通知或本页显示的码。绝不能在配对码框中使用解锁密码。")
+            Text("OpenPocket 不会索要解锁密码。提示不明确就取消，不要猜码或分享任何数字。").font(.footnote)
         case .paired:
             Text("现在打开系统计算器，保持竖屏并清零至 0。确认无敏感内容，直接切回这里，再点下方按钮。")
             Text("连接后会在本机采集 OpenPocket 画面，授权运行前不会发送给模型。请先移除敏感内容。未开始验证时，切到后台即停止。")

@@ -240,7 +240,7 @@ final class DeviceLabController {
                             guard let self, self.generation == id, self.view?.phase == .pairing else { return }
                             self.view?.pairingCheck = result
                         }
-                        let hint = canNotify ? "若没有横幅，请切回本页查看配对码。" : "通知横幅不可用，系统要求输入配对码时请切回本页查看。"
+                        let hint = "先区分设备密码与配对码。系统明确要求配对码时，才回本页看码。"
                         set(.pairing, "已可发现。现在前往本机「设置 → 隐私与安全性 → 开发者模式」，只选择「\(advertisedName)」。" + hint)
                         limit(90, "未在时限内完成配对。请等显示「已可发现」后再切到本机设置。")
                     case .waitingForCodeEntry(let code):
@@ -510,7 +510,7 @@ final class DeviceLabController {
                   last.kind != .operationFailed else { return }
             switch last.stage {
             case .advertisingPairing where last.kind == .operationSucceeded:
-                self.set(.pairing, "已可发现 · 尚未收到系统请求。请在本机开发者模式中只选择「\(self.advertisedName)」。")
+                self.set(.pairing, "已可发现 · 尚未收到系统请求。只选「\(self.advertisedName)」。若系统还在验证设备身份，配对码可能尚未生成。")
             case .pairing:
                 self.set(.pairing, "已收到连接请求 · 正在等待配对码，暂时不要输入。")
             default: break
