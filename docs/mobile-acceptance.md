@@ -1,6 +1,6 @@
 # OpenPocket mobile · 内部候选包验收
 
-2026-12-20，验收记录更新至 iOS 单包控制版第 10 版。Android 第 5 版实测一次启动的计算器操作，iOS 标准版实测端内自检，**不等同于双端真机闭环、全量桌面能力迁移或上架验收**。安装及共同测试用例见[移动端说明](mobile.md)，早期里程碑见[版本沿革](mobile-history.md)。本地签名产物和设备记录位于 `output/mobile/`，不进 Git。
+2026-12-20，验收记录更新至 iOS 单包控制版第 11 版。Android 第 5 版实测一次启动的计算器操作，iOS 标准版实测端内自检，**不等同于双端真机闭环、全量桌面能力迁移或上架验收**。安装及共同测试用例见[移动端说明](mobile.md)，早期里程碑见[版本沿革](mobile-history.md)。本地签名产物和设备记录位于 `output/mobile/`，不进 Git。
 
 | 范围 | 已留证 | 仍需独立确认 |
 |---|---|---|
@@ -11,7 +11,7 @@
 | Android 历史版 `2ca6d70`，0.2.0 (3) | **Android 14 模拟器跨应用通过**：独立 UID 的 Pocket Lab 中输入、点按、检查、滚动；9 组 UI 回归、首屏和拒绝授权、136 项核心断言、技能测试、10 组离线模型请求、v3 验签及安装包哈希一致 | 不能将旧版模拟器覆盖计入新包真机实测 |
 | iPhone 标准版（自检入口 `1a56e1c`），0.2.3 (2) | **iPhone 16 Pro / iOS 27.4 真机**曾安装标准版签名包、回读版本、冷启动自检 9/9、正常启动；Xcode 26.6 / iOS 26.5 模拟器 10 项 XCUITest 同批通过，0 跳过；9 项自检和 13 项 WebKit 检查通过；开发签名、IPA 解包比对通过 | 控制版另列；真机语音、端侧/云端模型与系统交接尚未验证 |
 | iPhone 诊断版 0.2.4 (6–9) | 各版均有九项自检和合成图回执。仅第 8 版随包图通过；第 9 版补测目标 32，两个图源分别在第 0、1 步失败 | 双图源从未同时通过；本机模型不可用。诊断版无法向其他应用发送输入 |
-| iOS 27 单包控制版 0.3.1 (10) | iPhone 16 Pro / iOS 27.4：主 App 和 Packet Tunnel 均通过签名、描述文件和设备覆盖检查；装机回读版本及冷启动自检 9/9。首次检查确认无已有配对、独立身份对照入口可用 | 本人已在系统设置完成设备身份验证并收到配对码，回到「已配对 · 待启用隧道」。尚无画面连接或点按的证据。不使用付费模型、不发送画面 |
+| iOS 27 单包控制版 0.3.1 (11) | iPhone 16 Pro / iOS 27.4：验证主 App 和 Packet Tunnel 签名、描述文件与设备覆盖；装机版本回读和启动自检 9/9。第 10 版已配对，真机已建立开发者连接并取得服务目录 | 第 10 版在输入服务检查时中断。第 11 版改进报错，当前镜像未更换，尚未通过单包点按或结果验证。无模型调用或画面上传 |
 | iPhone · [Mac 辅助 XCUITest 对照](../ios/DeviceLab/DeviceCheck/README.md) | 已在同一台 iPhone 安装独立测试运行器；第 9 版离线选择器通过。苹果系统计算器启动时为 0，Mac 端选取随机目标 25，连续读到 2、25；第 10 版配对预检通过。每项测试成功回执附件 0。已卸载临时运行器 | 只证明受监督的电脑端测试能操作手机；不算单包配对、输入或模型验收 |
 | 桌面衔接 | TypeScript 构建与检查、58 项相关 Node 测试、10 组双端规划对照；从显式移动元数据导出模板 | 不自动迁移插件、脚本或个人配置 |
 
@@ -63,7 +63,9 @@ Android 三份 APK 使用同一签名证书，按 SHA-256 区分。以下路径�
 
 **第 10 版配对确认**：用户确认此前把系统的设备密码提示当成了配对码提示。完成前者后才收到后者，手机显示已配对、等待启用隧道。没有证据表明必须换端口、换身份或重签名。保留成功记录，后续使用「检查本机配对」续用；不需要再次配对。
 
-本机 `output/mobile/ios-control/Build10/OpenPocket-iOS-Control.ipa` 的 SHA-256 为 `90b1c24616cc338464289eb292e777e0ee5cb376fbcad7bcabfac41510fafa8c`。同目录 `Acceptance/self-test-10.json` 是启动自检，不是操作回执。只有[离线执行回执](../ios/DeviceLab/Compat/offline-receipt.mjs)核对本次版本、时间、三次观察与两次输入，并获真机独立读数确认后，才认定该次离线任务通过。
+**会话故障**：第 10 版实机回调确认配对验证成功、建立隧道、收到服务目录、进入开发者准备阶段，随后 `developer_image_incompatible`。未进入打开输入阶段，未发送点按。固定版本离线模式要求 Universal HID、Indigo 和设备控制服务全部可用，错误证明至少缺一项，不能断定具体缺项。`17F113` 对 CoreDevice 通用用途可用，不等于具备手机控制服务。更换兼容的官方开发镜像后按[只读检查与复测](../ios/DeviceLab/README.md)重新验收。
+
+本机 `output/mobile/ios-control/Build11/OpenPocket-iOS-Control.ipa` 的 SHA-256 为 `b459050576034ed09612697fe9c09acc246f1a8fa3a00f2f6fbf42ec25f698f5`。同目录 `Acceptance/self-test-11.json` 是启动自检，不是操作回执。只有[离线执行回执](../ios/DeviceLab/Compat/offline-receipt.mjs)核对本次版本、时间、三次观察与两次输入，并获真机独立读数确认后，才认定该次离线任务通过。
 
 ## 无设备复验
 
@@ -81,7 +83,7 @@ bash android/standalone/test-voice.sh
 bash android/standalone/test-receipt.sh
 bash android/standalone/test-model-binding.sh
 bash android/standalone/test-chat-auth.sh
-node --test ios/DeviceLab/OnPhone/verify.test.mjs ios/DeviceLab/Compat/profile-check.test.mjs ios/DeviceLab/Compat/offline-receipt.test.mjs
+node --test ios/DeviceLab/OnPhone/verify.test.mjs ios/DeviceLab/Compat/profile-check.test.mjs ios/DeviceLab/Compat/offline-receipt.test.mjs ios/DeviceLab/Compat/check-ddi.test.mjs
 bash ios/DeviceLab/Tests/test-pairing-endpoint.sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash ios/test-core.sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer node scripts/test-mobile-plans.mjs
@@ -89,7 +91,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash ios/DeviceLab/Visu
 bash scripts/verify-mobile.sh
 ```
 
-视觉测试要求已存在的固定版本 cell-use 源码，不传截图路径时仅用合成图和内存回复。最后一步的[验包脚本](../scripts/verify-mobile.sh)要求本地原始交付目录。它对顶层 Android 第 4、5 版分别核对对应回执，本次顶层是第 5 版；检查 iOS 标准包，并在归档存在或交付报告列出时检查 Android 候选包、iOS 诊断包及已签名控制包（第 4–10 版）。它不验证未签名控制版、不查询当前装机状态，也不重演真机操作。新构建须另存并重新验收，不能覆盖旧哈希。模拟器专用 UI 脚本不可用于真机。
+视觉测试要求已存在的固定版本 cell-use 源码，不传截图路径时仅用合成图和内存回复。最后一步的[验包脚本](../scripts/verify-mobile.sh)要求本地原始交付目录。它对顶层 Android 第 4、5 版分别核对对应回执，本次顶层是第 5 版；检查 iOS 标准包，并在归档存在或交付报告列出时检查 Android 候选包、iOS 诊断包及已签名控制包（第 4–11 版）。它不验证未签名控制版、不查询当前装机状态，也不重演真机操作。新构建须另存并重新验收，不能覆盖旧哈希。模拟器专用 UI 脚本不可用于真机。
 
 ### 诊断包：回执完整不等于通过
 

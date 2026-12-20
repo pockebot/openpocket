@@ -4,13 +4,13 @@
 
 ## 边界
 
-**2026-12-20 · iPhone 16 Pro / iOS 27.4：控制版 0.3.1 (10) 已安装，应用自检 9/9。** 用户另行确认本机已配对。自检不检查配对、画面连接或输入。早期的[独立诊断版](OnPhone/README.md)使用合成图；详见[按构建号区分的验收记录](../../docs/mobile-acceptance.md)。
+**2026-12-20 · iPhone 16 Pro / iOS 27.4：控制版 0.3.1 (11) 已安装，应用自检 9/9。** 用户另行确认本机已配对。自检不检查配对、画面连接或输入。早期的[独立诊断版](OnPhone/README.md)使用合成图；详见[按构建号区分的验收记录](../../docs/mobile-acceptance.md)。
 
 前置条件不只是技术签名。请团队持有人先核实 [Apple 开发者许可协议第 26 页 G 节](https://developer.apple.com/support/downloads/terms/apple-developer-program/Apple-Developer-Program-License-Agreement-English.pdf#page=26) 对网络功能主用途及授权的限制。不能假定手机操作助手符合要求；仅在符合适用条款且获得所需权限时才继续配置及设备验证。
 
 只对**本人拥有、以正常开发者流程配对并已授权**的 iPhone 使用。需要签署有效团队协议、开发描述文件、主 App 与 `ai.openpocket.mobile.tunnel` 扩展的 Packet Tunnel 签名能力、本机明确同意 VPN 和开发者配对。系统服务、设备配对与可用性均由 iOS 决定。不能以工具链、签名或本机网络连接成功推断已取得输入能力。不使用外来配对记录、不连其他手机、不提取凭据，测试结束后可在系统设置中移除本次新增的配置。
 
-**0.3.1 (10) 有两条路径**，均限受监督、干净的系统计算器测试环境。没有可信的前台应用标识；布局相似的页面可能通过，不能排除画面变化与输入之间的时间差。不要使用有个人资料、通知、弹窗或历史内容的设备。具体实现及证据：[手机端 Skydive 对照](../../docs/mobile-skydive.md)。
+**0.3.1 (11) 有两条路径**，均限受监督、干净的系统计算器测试环境。没有可信的前台应用标识；布局相似的页面可能通过，不能排除画面变化与输入之间的时间差。不要使用有个人资料、通知、弹窗或历史内容的设备。具体实现及证据：[手机端 Skydive 对照](../../docs/mobile-skydive.md)。
 
 - 视觉模型：键入或在设备支持时本机听写任务。支持两位数输入和两个 1–99 整数的一次四则运算，答案限 0–999 的整数。手机消费实时解码的视频帧，排除启动静态图。授权后，每一步发送顶部遮挡的 JPEG 和文字到 OpenAI Realtime；最多 6 次单键操作、7 次观察（含最后的读回）。模型给出当前读数、下一键与位置；本机验证目标、位置与画面变化。最后一次不发预期答案。不是持续上传视频，不是任意 App 规划器。
 - 离线诊断：使用本地 OCR，不上传画面。仅核对两位数字；首位 1 和 6 在合成测试中漏识别，对应 20 种目标会被拒绝，另外 70 种可选。该模式不能代替视觉模型验收。
@@ -21,7 +21,7 @@
 
 先选「离线诊断」，用选择器或「在系统计算器输入 42 并核对」设置本次目标。无需密钥，不上传画面。另行获准的「视觉模型」模式可试「帮我算一下二十四除以六并核对结果」。两种模式不互相降级。
 
-0.3.1 (10) 的主程序内包含真实 CellUseRuntime、画面接收、原生输入适配与控制器，扩展在同一包的 `PlugIns/PocketTunnel.appex`。兼容构建使用 iOS 26.5 SDK；**只在运行 iOS 27 及以上的设备显示「手机控制」首屏**。这条非上游构建路径不证明 iOS 27.4 上的开发者服务或私有接口兼容。安装过 0.2.3 (2) 的设备仍是标准版，升级系统不会改变已装的二进制。
+0.3.1 (11) 的主程序内包含真实 CellUseRuntime、画面接收、原生输入适配与控制器，扩展在同一包的 `PlugIns/PocketTunnel.appex`。兼容构建使用 iOS 26.5 SDK；**只在运行 iOS 27 及以上的设备显示「手机控制」首屏**。这条非上游构建路径不证明 iOS 27.4 上的开发者服务或私有接口兼容。安装过 0.2.3 (2) 的设备仍是标准版，升级系统不会改变已装的二进制。
 
 本机固定依赖保留在 `ios/DeviceLab/.build/cell-use`（不进 Git）。需已有 Xcode 26.6、Node.js、XcodeGen、Python 3、Git、Rust stable 的 aarch64-apple-ios 目标及锁定的 Cargo 缓存。从仓库根目录执行：
 
@@ -48,6 +48,18 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash ios/DeviceLab/Comp
 2. **开发者配对码**：系统明确要求配对码后，才使用本次 OpenPocket 显示的码。没有横幅就切回 OpenPocket；仅在系统的配对码框输入。不要尝试旧码，不要发送数字、通知、截图或配对记录。如果标题不明确，或已完成第一步仍无新码，取消本轮，不重置设备或系统权限。
 
 参考：[StikPair #9 当事人确认](https://github.com/StikDebug/StikPair/issues/9#issuecomment-5438282685)、[LL Pair 中文说明第 04 步](https://locationlab.net/ll-pair/support?lang=zh-Hans)、[WrapPin #49](https://github.com/suversal/WrapPin/issues/49#issuecomment-6919272333)。本次真机也由用户确认经历了上述两个独立提示。电脑通过 XCUITest 驱动的操作须另列，不算单包控制通过。
+
+### 已配对，但建立画面会话后中断
+
+第 10 版现场复现：已认证、进入开发者连接并收到服务目录，随后返回 `developer_image_incompatible` / `developer_readiness`，没有进入打开输入服务阶段。此时不能靠重复配对解决。第 11 版将连接阶段和标准化错误显示在界面，不输出底层错误载荷。
+
+在已有 Apple 开发环境的 Mac 上，指定选用的 Xcode，并只读检查当前挂载的开发者镜像：
+
+```sh
+node ios/DeviceLab/Compat/check-ddi.mjs --device '<CoreDevice UUID>'
+```
+
+脚本使用 `--no-auto-mount-ddis`。返回 1 表示本次已知不符合要求的 `17F113` 或不可用，2 表示无法确认；返回 0 也只表示下一步需要真机复测。用兼容的 Apple Xcode 27 完成设备准备后再次核对。旧版 Xcode 和部分设备命令可能重新挂载旧镜像。不要卸载应用或删除已有配对。参见[同类故障](https://github.com/doronz88/pymobiledevice3/issues/2197#issuecomment-6828675398)、[cell-use 设备准备](https://github.com/Raynan00/cell-use/blob/0.1.0-alpha.2/Docs/setup.md)。
 
 ## 上游构建与结构检查
 
