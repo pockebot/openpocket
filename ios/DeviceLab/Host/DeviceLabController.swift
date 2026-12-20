@@ -21,6 +21,8 @@ final class DeviceLabController {
     private let tunnel = CellUseTunnelController(providerBundleIdentifier: "ai.openpocket.mobile.tunnel")
     private var notice: String?
     private var canNotify = false
+    private var pairingRecorder: DiagnosticRecorder?
+    private var advertisedName = ""
     private var client: DeviceHubClient?
     private var target: DeviceID?
     private var session: DeviceSession?
@@ -60,7 +62,7 @@ final class DeviceLabController {
         }
     }
 
-    private static func localClient(liveVideo: Bool) throws -> DeviceHubClient {
+    private func localClient(liveVideo: Bool) throws -> DeviceHubClient {
         let route = try ConnectionRoute(mode: .localVPN, peer: TunnelConfiguration.standard.deviceAddress)
         guard VPNRouteCheck.status(for: route) == .tunnel else { throw TunnelError.connectionStopped }
         let native = RoutedNativeClient.wrap(try NativeSessionClient.deviceHubLive(probeScreenshots: !liveVideo),
@@ -73,7 +75,11 @@ final class DeviceLabController {
             policy: DiagnosticRetentionPolicy(maximumEventCount: 24, maximumEncodedByteCount: 65_536),
             persistence: .init(load: { nil }, save: { _ in }, clear: {}),
             uploader: .init(upload: { _ in }), now: { Date() })
-        let config = try DeviceHubTransportConfiguration(controllerDisplayName: "OpenPocket",
+        // Public, short-lived Bonjour display label; unrelated to the PIN,
+        // device identifier, or the identity stored in the pairing vault.
+        advertisedName = "OpenPocket-" + String(UUID().uuidString.prefix(4))
+        pairingRecorder = recorder
+        let config = try DeviceHubTransportConfiguration(controllerDisplayName: advertisedName,
             controllerModel: "iPhone", remoteTargetPolicy: .authenticatedDevices)
         let persistence = PairingPersistenceClient.live(descriptor: .pairingVault(service: "ai.openpocket.mobile.lab"))
         return DeviceHubClient.live(nativeSessions: native, configuration: config,
@@ -144,7 +150,7 @@ final class DeviceLabController {
                 }
                 stage = "初始化本机服务"
                 fallback = "本机连接模块未能初始化。"
-                let local = try Self.localClient(liveVideo: liveVideo)
+                let local = try localClient(liveVideo: liveVideo)
                 stage = "读取配对记录"
                 fallback = "无法读取本机配对记录。"
                 let paired = try await local.pairedDevices()
@@ -197,12 +203,12 @@ final class DeviceLabController {
                     switch event {
                     case .advertising:
                         let hint = canNotify ? "若没有横幅，请切回本页查看配对码。" : "通知横幅不可用，系统要求输入配对码时请切回本页查看。"
-                        set(.pairing, "已可发现。现在前往本机「设置 → 隐私与安全性 → 开发者模式」，选择 OpenPocket。" + hint)
+                        set(.pairing, "已可发现。现在前往本机「设置 → 隐私与安全性 → 开发者模式」，只选择「\(advertisedName)」。" + hint)
                         limit(90, "未在时限内完成配对。请等显示「已可发现」后再切到本机设置。")
                     case .waitingForCodeEntry(let code):
                         clearNotice()
                         view?.pairingCode = code.displayValue
-                        set(.pairing, "请记住下方配对码，立即切回本机系统设置输入。不要转发。")
+                        set(.pairing, "已收到本机配对码，请立即返回系统设置输入。")
                         showCodeIfNeeded()
                     case .saving:
                         clearNotice()
@@ -392,6 +398,7 @@ final class DeviceLabController {
         case .active:
             background = false
             clearNotice(keepCode: true)
+            if view?.phase == .pairing { refreshPairingStage() }
             // Cancelling the app switcher must not arm a later unrelated exit.
             if view?.phase == .armed || view?.phase == .running {
                 end(.stopped, "已返回 OpenPocket，停止本次验证。请重新确认后再试。")
@@ -446,6 +453,27 @@ final class DeviceLabController {
         guard lease != .invalid else { return }
         UIApplication.shared.endBackgroundTask(lease)
         lease = .invalid
+    }
+
+    // The system can present the input sheet before the native handshake
+    // reaches us. Distinguish these states without recording any raw events.
+    private func refreshPairingStage() {
+        guard let pairingRecorder else { return }
+        let id = generation
+        Task { [weak self] in
+            let events = await pairingRecorder.snapshot().events
+            guard let self, self.generation == id, self.view?.phase == .pairing,
+                  self.view?.pairingCode == nil, !self.background else { return }
+            guard let last = events.last(where: { $0.category == .pairing }),
+                  last.kind != .operationFailed else { return }
+            switch last.stage {
+            case .advertisingPairing where last.kind == .operationSucceeded:
+                self.set(.pairing, "已可发现 · 尚未收到系统请求。请在本机开发者模式中只选择「\(self.advertisedName)」。")
+            case .pairing:
+                self.set(.pairing, "已收到连接请求 · 正在等待配对码，暂时不要输入。")
+            default: break
+            }
+        }
     }
 
     private func showCodeIfNeeded() {
@@ -510,6 +538,8 @@ final class DeviceLabController {
         inputReady = false
         lastFrame = nil
         client = nil
+        pairingRecorder = nil
+        advertisedName = ""
         target = nil
         canNotify = false
         clearNotice()

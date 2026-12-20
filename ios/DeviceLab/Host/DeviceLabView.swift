@@ -72,6 +72,23 @@ struct DeviceLabView: View {
             if scenePhase != .active {
                 Color(uiColor: .systemBackground).ignoresSafeArea()
                     .overlay(Text("OpenPocket").font(.headline))
+            } else if model.phase == .pairing, let code = model.pairingCode {
+                // A List may retain a stale scroll position while Settings
+                // is frontmost. Keep the one-time code outside the list.
+                ZStack {
+                    Color(uiColor: .systemBackground).ignoresSafeArea()
+                    VStack(spacing: 22) {
+                        Label("本机配对码", systemImage: "iphone.gen3").font(.headline)
+                        Text(verbatim: code)
+                            .font(.system(size: 48, weight: .bold, design: .monospaced))
+                            .minimumScaleFactor(0.5).lineLimit(1)
+                            .privacySensitive().textSelection(.disabled)
+                        Text("请立即切回本机设置，输入以上六位数。不要转发。")
+                            .multilineTextAlignment(.center)
+                        Button("停止配对", role: .cancel) { model.controller.stop() }
+                    }
+                    .padding()
+                }
             }
         }
         .onChange(of: model.phase) { _, _ in
@@ -256,12 +273,6 @@ struct DeviceLabView: View {
                 .accessibilityIdentifier("lab.pair")
         case .pairing:
             Text("请按上方状态提示操作。如果设置要求配对码而未见通知，请切回本页查看。只在本机设置中输入。")
-            if scenePhase == .active, let code = model.pairingCode, !code.isEmpty {
-                Text(verbatim: code)
-                    .font(.title.monospacedDigit().bold())
-                    .privacySensitive()
-                    .textSelection(.disabled)
-            }
         case .paired:
             Text("现在打开系统计算器，保持竖屏并清零至 0。确认无敏感内容，直接切回这里，再点下方按钮。")
             Text("连接后会在本机采集 OpenPocket 画面，授权运行前不会发送给模型。请先移除敏感内容。未开始验证时，切到后台即停止。")
