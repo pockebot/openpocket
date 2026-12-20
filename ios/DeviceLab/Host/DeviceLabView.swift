@@ -195,6 +195,9 @@ struct DeviceLabView: View {
             Text(verbatim: model.status)
                 .font(.callout)
                 .accessibilityIdentifier("lab.status")
+            if model.phase == .pairing, let check = model.pairingCheck {
+                Text(verbatim: check.rawValue).font(.callout).accessibilityIdentifier("lab.pairingCheck")
+            }
         } header: {
             Text("iOS 27 实验版 · 仅限本机")
         }

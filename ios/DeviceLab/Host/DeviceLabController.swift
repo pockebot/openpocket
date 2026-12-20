@@ -24,6 +24,8 @@ final class DeviceLabController {
     private var pairingRecorder: DiagnosticRecorder?
     private var advertisedName = ""
     private var pairingEndpoint: PairingEndpoint?
+    private var resolution: PairingResolution?
+    private let persistence = PairingPersistenceClient.live(descriptor: .pairingVault(service: "ai.openpocket.mobile.lab"))
     private var client: DeviceHubClient?
     private var target: DeviceID?
     private var session: DeviceSession?
@@ -89,7 +91,6 @@ final class DeviceLabController {
         let config = try DeviceHubTransportConfiguration(controllerDisplayName: advertisedName,
             controllerModel: profile.controllerModel, remoteTargetPolicy: .authenticatedDevices,
             requestedPairingPort: endpoint.port)
-        let persistence = PairingPersistenceClient.live(descriptor: .pairingVault(service: "ai.openpocket.mobile.lab"))
         return DeviceHubClient.live(nativeSessions: native, configuration: config,
                                     diagnostics: recorder, pairingPersistence: persistence)
     }
@@ -132,6 +133,7 @@ final class DeviceLabController {
         let liveVideo = view.visualMode
         let id = UUID()
         generation = id
+        view.pairingCheck = nil
         set(.checking, "正在检查此应用的本机配对记录，不会读取画面。")
         limit(15, "本机配对检查超时。")
         operation = Task { [weak self] in
@@ -229,18 +231,30 @@ final class DeviceLabController {
                         published = true
                         acquireLease()
                         guard generation == id, lease != .invalid else { return }
+                        let instance = try await persistence.loadOrCreateControllerIdentity().identifier.rawValue
+                        guard generation == id, !Task.isCancelled else { return }
+                        let probe = PairingResolution(instance: instance, port: endpoint.port, label: advertisedName)
+                        resolution = probe
+                        view?.pairingCheck = .pending
+                        probe.start { [weak self] result in
+                            guard let self, self.generation == id, self.view?.phase == .pairing else { return }
+                            self.view?.pairingCheck = result
+                        }
                         let hint = canNotify ? "若没有横幅，请切回本页查看配对码。" : "通知横幅不可用，系统要求输入配对码时请切回本页查看。"
                         set(.pairing, "已可发现。现在前往本机「设置 → 隐私与安全性 → 开发者模式」，只选择「\(advertisedName)」。" + hint)
                         limit(90, "未在时限内完成配对。请等显示「已可发现」后再切到本机设置。")
                     case .waitingForCodeEntry(let code):
+                        stopResolution()
                         clearNotice()
                         view?.pairingCode = code.displayValue
                         set(.pairing, "已收到本机配对码，请立即返回系统设置输入。")
                         showCodeIfNeeded()
                     case .saving:
+                        stopResolution()
                         clearNotice()
                         set(.pairing, "已收到配对确认，正在保存至本机钥匙串。")
                     case .paired(let device):
+                        stopResolution()
                         clearNotice()
                         target = device.id
                         timeout?.cancel()
@@ -531,6 +545,12 @@ final class DeviceLabController {
         }
     }
 
+    private func stopResolution() {
+        resolution?.stop()
+        resolution = nil
+        view?.pairingCheck = nil
+    }
+
     private func clearNotice(keepCode: Bool = false) {
         if !keepCode { view?.pairingCode = nil }
         guard let notice else { return }
@@ -566,6 +586,7 @@ final class DeviceLabController {
         inputReady = false
         lastFrame = nil
         client = nil
+        stopResolution()
         pairingRecorder = nil
         advertisedName = ""
         pairingEndpoint = nil

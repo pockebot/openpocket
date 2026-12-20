@@ -13,6 +13,7 @@ final class DeviceLabModel {
     var phase: Phase = .idle
     var status = "仅限设备所有者在这台 iPhone 上验证。"
     var pairingCode: String?
+    var pairingCheck: PairingResolution.Result?
     private(set) var plan: CalculatorPlan = .demo
     private(set) var goalDraft: String?
     // Present the task editor first. Selection never grants capture, model,
