@@ -154,7 +154,7 @@ done
 
 # Signed control archives contain the VPN extension; they must not be
 # validated as plain apps. Never look up a team, account, key or device.
-for build in 4 5; do
+for build in 4 5 6; do
     relative="ios-control/Build$build"
     if [[ ! -e "$dir/$relative" ]] && ! grep -qF "$relative/" "$dir/ACCEPTANCE.md"; then continue; fi
     control="$dir/$relative/Payload/OpenPocket.app"
