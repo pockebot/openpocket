@@ -64,7 +64,8 @@ final class DeviceLabController {
 
     private func localClient(liveVideo: Bool) throws -> DeviceHubClient {
         let route = try ConnectionRoute(mode: .localVPN, peer: TunnelConfiguration.standard.deviceAddress)
-        guard VPNRouteCheck.status(for: route) == .tunnel else { throw TunnelError.connectionStopped }
+        // Pairing uses a device-initiated Bonjour listener, not the control
+        // route. RoutedNativeClient still requires the tunnel for all sessions.
         let native = RoutedNativeClient.wrap(try NativeSessionClient.deviceHubLive(probeScreenshots: !liveVideo),
                                              route: route, diagnostics: RouteDiagnostics(mode: .localVPN))
         // Diagnostics stay in a bounded volatile buffer, with no disk or upload clients.
@@ -119,11 +120,39 @@ final class DeviceLabController {
         }
     }
 
-    func enableTunnel() {
+    func preparePairing() {
         guard mayStart, let view, !view.visualMode || view.visualGoal != nil else { return }
         let liveVideo = view.visualMode
         let id = UUID()
         generation = id
+        set(.checking, "正在检查此应用的本机配对记录，不会读取画面。")
+        limit(15, "本机配对检查超时。")
+        operation = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let local = try localClient(liveVideo: liveVideo)
+                let devices = try await local.pairedDevices()
+                guard generation == id, !Task.isCancelled else { return }
+                client = local
+                timeout?.cancel()
+                if devices.isEmpty {
+                    set(.unpaired, "请先配对本机。此步骤不会开启 VPN。")
+                } else if devices.count == 1, let device = devices.first, device.pairingState == .paired {
+                    target = device.id
+                    set(.needsTunnel, "已有本机配对，请启用内置隧道。")
+                } else {
+                    end(.failed, "配对不唯一，未选择任何设备。")
+                }
+            } catch {
+                if generation == id { end(.failed, Self.connectionMessage(error, fallback: "无法检查本机配对。")) }
+            }
+        }
+    }
+
+    func enableTunnel() {
+        guard view?.phase == .needsTunnel, UIApplication.shared.applicationState == .active,
+              let client, let target else { return }
+        let id = generation
         set(.connecting, "请在系统弹窗中核对并允许 OpenPocket 本机隧道。")
         limit(90, "连接超时，已停止。")
         operation = Task { [weak self] in
@@ -148,27 +177,20 @@ final class DeviceLabController {
                     try await Task.sleep(for: .milliseconds(150))
                     guard generation == id, !Task.isCancelled else { return }
                 }
-                stage = "初始化本机服务"
-                fallback = "本机连接模块未能初始化。"
-                let local = try localClient(liveVideo: liveVideo)
                 stage = "读取配对记录"
                 fallback = "无法读取本机配对记录。"
-                let paired = try await local.pairedDevices()
+                let paired = try await client.pairedDevices()
                 guard generation == id, !Task.isCancelled else { return }
                 guard tunnel.status == .connected else {
                     end(.failed, "读取配对记录时本机隧道已断开。")
                     return
                 }
-                client = local
                 timeout?.cancel()
                 releaseLease()
-                if paired.isEmpty {
-                    set(.unpaired, "隧道就绪。请只配对这台 iPhone。")
-                } else if paired.count == 1, let device = paired.first, device.pairingState == .paired {
-                    target = device.id
-                    set(.paired, "已有一条本机配对。连接前请清空系统计算器，保持竖屏。")
+                if paired.count == 1, paired.first?.id == target, paired.first?.pairingState == .paired {
+                    set(.paired, "配对和隧道就绪。连接前请清空系统计算器，保持竖屏。")
                 } else {
-                    end(.failed, "配对不唯一，未选择任何设备。")
+                    end(.failed, "配对已经改变，未连接画面。")
                 }
             } catch {
                 if generation == id { end(.failed, stage + "：" + Self.connectionMessage(error, fallback: fallback)) }
@@ -179,10 +201,7 @@ final class DeviceLabController {
 
     func pair() {
         guard view?.phase == .unpaired, UIApplication.shared.applicationState == .active else { return }
-        guard let client, tunnel.status == .connected else {
-            end(.failed, "本机隧道已断开，未开始配对。请重新启用隧道。")
-            return
-        }
+        guard let client else { return }
         let id = generation
         set(.pairing, "请留在本页，核对通知和本地网络权限，等待显示「已可发现」。")
         limit(90, "未能发布配对服务，请检查本地网络授权和 Wi-Fi。")
@@ -196,10 +215,6 @@ final class DeviceLabController {
             do {
                 for try await event in client.pair(PairingRequest()) {
                     guard generation == id, !Task.isCancelled else { return }
-                    guard tunnel.status == .connected else {
-                        end(.failed, "配对时本机隧道已断开，请重新连接。")
-                        return
-                    }
                     switch event {
                     case .advertising:
                         let hint = canNotify ? "若没有横幅，请切回本页查看配对码。" : "通知横幅不可用，系统要求输入配对码时请切回本页查看。"
@@ -218,7 +233,7 @@ final class DeviceLabController {
                         target = device.id
                         timeout?.cancel()
                         releaseLease()
-                        set(.paired, "配对已保存至本机钥匙串。请返回并连接。")
+                        set(.needsTunnel, "配对已保存至本机钥匙串。请返回后启用内置隧道。")
                         return
                     }
                 }

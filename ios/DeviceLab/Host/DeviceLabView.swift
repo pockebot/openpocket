@@ -254,16 +254,22 @@ struct DeviceLabView: View {
                 Text("如需再次验证，请先把系统计算器清零并确认画面无敏感内容，然后返回此页重新连接、重新授权。")
             }
             Text("请先确认本机已启用开发者模式、开发者服务就绪并已连接 Wi-Fi。按系统提示允许本地网络访问。")
-            Text("请本人在系统弹窗中核对并允许 OpenPocket 添加 VPN 配置。此步不读取画面，可能中断现有 VPN。")
-            Button(model.phase == .idle ? "启用本机隧道" : "重新启用本机隧道") {
+            Text("先检查本机配对。未配对时不会启动隧道，也不会采集画面。")
+            Button("检查本机配对") {
                 guard scenePhase == .active, model.goalDraft == nil, model.canSelectPlan else { return }
-                model.controller.enableTunnel()
+                model.controller.preparePairing()
             }
             .disabled(model.visualMode && (model.visualGoal == nil || dictation.active))
-            .accessibilityIdentifier("lab.tunnel")
-            Label("首次使用需在本机设置中配对。已配对可跳过。", systemImage: "2.circle")
+            .accessibilityIdentifier("lab.prepare")
+            Label("完成本机配对后再启用内置隧道。", systemImage: "2.circle")
             Label("将计算器清零并保持竖屏，再回来授权画面连接。", systemImage: "3.circle")
             Label(model.visualMode ? "授权一次，立即切到计算器，等待模型核对最后的读数。" : "单独确认本次点按，立即切到计算器，等待显示 \(model.plan.digits)。", systemImage: "4.circle")
+        case .checking:
+            Text("请留在本页，正在检查已有配对。")
+        case .needsTunnel:
+            Text("请本人在系统弹窗中核对 OpenPocket 的 VPN 配置。此步不读取画面，可能中断原有 VPN。")
+            Button("启用本机隧道") { model.controller.enableTunnel() }
+                .accessibilityIdentifier("lab.tunnel")
         case .connecting:
             Text("等待系统授权和本机隧道连接。请留在此页。")
         case .unpaired:
@@ -312,18 +318,18 @@ struct DeviceLabView: View {
 private extension DeviceLabModel.Phase {
     var step: String {
         switch self {
-        case .idle, .connecting: return "1 / 4 · 启用本机 VPN 隧道"
-        case .unpaired, .pairing: return "2 / 4 · 配对这台 iPhone"
+        case .idle, .checking, .unpaired, .pairing: return "1 / 4 · 配对这台 iPhone"
+        case .connecting, .needsTunnel: return "2 / 4 · 启用本机 VPN 隧道"
         case .paired, .starting: return "3 / 4 · 准备计算器并连接画面"
         case .ready, .armed, .running: return "4 / 4 · 单次授权与验证"
         case .stopping: return "结束本次连接"
-        case .stopped, .failed, .verified: return "重新开始 · 1 / 4 本机 VPN 隧道"
+        case .stopped, .failed, .verified: return "重新开始 · 1 / 4 检查本机配对"
         }
     }
 
     var isWaiting: Bool {
         switch self {
-        case .connecting, .pairing, .starting, .armed, .running, .stopping: return true
+        case .checking, .connecting, .pairing, .starting, .armed, .running, .stopping: return true
         default: return false
         }
     }
@@ -338,6 +344,8 @@ private extension DeviceLabModel.Phase {
     var title: String {
         switch self {
         case .idle: return "尚未连接"
+        case .checking: return "检查配对"
+        case .needsTunnel: return "已配对 · 待启用隧道"
         case .connecting: return "正在连接本机"
         case .unpaired: return "等待配对"
         case .pairing: return "正在配对"

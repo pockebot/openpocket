@@ -6,7 +6,7 @@ import Observation
 @Observable
 final class DeviceLabModel {
     enum Phase {
-        case idle, connecting, unpaired, pairing, paired
+        case idle, checking, connecting, unpaired, pairing, needsTunnel, paired
         case starting, ready, armed, running, stopping, stopped, verified, failed
     }
 
