@@ -8,6 +8,27 @@ enum OfflineReceipt {
     enum FailureStage: String, Codable, Sendable {
         case sequence, stale, geometry, image, layout, labels, display, header
         case readoutGlyph, keyGlyph, vision, confidence, conflict, insufficient, clearKey, unknown
+
+        var message: String {
+            switch self {
+            case .header: "顶部出现了无法确认的内容。请检查通知、弹窗和历史面板。"
+            case .geometry: "画面尺寸或按键位置不符合竖屏基础模式。"
+            case .image: "无法解码本次画面。"
+            case .layout: "未识别到完整的深色基础计算器布局。"
+            case .labels: "检测到不符合计算器布局的标签。"
+            case .readoutGlyph: "无法辨认计算器显示区的数字。"
+            case .keyGlyph: "未能逐一辨认十个数字键。"
+            case .display: "计算器读数与预期不符，或有多余读数。"
+            case .conflict: "文字识别与按键图形不一致。"
+            case .confidence: "本机文字识别置信度不足。"
+            case .vision: "本机文字识别服务不可用。"
+            case .insufficient: "本机文字识别无法独立确认足够的数字键。"
+            case .clearKey: "未能确认计算器的清除键。"
+            case .stale: "识别时画面已过期。"
+            case .sequence: "本次画面的顺序不正确。"
+            case .unknown: "未能完成本机画面识别。"
+            }
+        }
     }
 
     private struct Record: Encodable {

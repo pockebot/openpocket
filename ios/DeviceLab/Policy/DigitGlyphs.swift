@@ -18,6 +18,9 @@ struct DigitGlyphs {
     private let height: Int
     private let gray: [UInt8]
 
+    /// Build the local font bank before taking a time-limited observation.
+    static func prepare() { _ = templates }
+
     init?(_ image: CGImage) {
         let w = image.width, h = image.height
         guard !Task.isCancelled, (24...2048).contains(w), (24...4096).contains(h) else { return nil }

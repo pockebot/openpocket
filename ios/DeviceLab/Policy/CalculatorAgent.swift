@@ -26,12 +26,18 @@ struct CalculatorPlan: Equatable, Sendable {
 /// Single-use visual policy for the Calculator lab. PhoneObservation carries
 /// pixels, not trusted app identity. The caller must restrict the test target.
 struct CalculatorAgent: PhoneAgent {
-    enum Rejection: Error, Equatable {
+    enum Rejection: String, Error, Equatable, Sendable {
         case ended, sequence, stale, geometry, image, layout, labels, display
+        case header, readoutGlyph, keyGlyph, vision, confidence, conflict, insufficient, clearKey, unknown
     }
 
     private let run: Run
-    init(plan: CalculatorPlan = .demo) { run = Run(plan: plan) }
+    private let onFailure: @MainActor @Sendable (Rejection) -> Void
+    init(plan: CalculatorPlan = .demo,
+         onFailure: @escaping @MainActor @Sendable (Rejection) -> Void = { _ in }) {
+        run = Run(plan: plan)
+        self.onFailure = onFailure
+    }
 
     static var limits: PhoneActionRunner.Configuration {
         var config = PhoneActionRunner.Configuration()
@@ -49,7 +55,13 @@ struct CalculatorAgent: PhoneAgent {
     }
 
     func nextAction(for observation: PhoneObservation) async throws -> PhoneDecision {
-        try await run.consume(observation)
+        do { return try await run.consume(observation) }
+        catch {
+            // The transport collapses all errors to agentFailed. Publish a
+            // closed, run-scoped classification before the terminal callback.
+            if !Task.isCancelled { await onFailure(error as? Rejection ?? .unknown) }
+            throw error
+        }
     }
 
     /// No suspension inside consume: concurrent requests (including through

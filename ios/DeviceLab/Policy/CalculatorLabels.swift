@@ -17,7 +17,7 @@ enum CalculatorLabels {
               let display = glyphs.read(in: CGRect(x: 0, y: 0.20, width: 1, height: 0.19)),
               (0.63...0.97).contains(display.x), (0.27...0.37).contains(display.y),
               (0.035...0.075).contains(display.bounds.height)
-        else { throw CalculatorAgent.Rejection.display }
+        else { throw CalculatorAgent.Rejection.readoutGlyph }
         var readings = [ScreenText(display.text, x: display.x, y: display.y)]
         for row in 0...3 {
             for column in 0...2 where row != 3 || column == 1 {
@@ -28,7 +28,7 @@ enum CalculatorLabels {
                 guard let hit = glyphs.read(in: window), hit.text.count == 1,
                       (0.019...0.058).contains(hit.bounds.height),
                       layout.permits(key: hit.text, x: hit.x, y: hit.y)
-                else { throw CalculatorAgent.Rejection.layout }
+                else { throw CalculatorAgent.Rejection.keyGlyph }
                 readings.append(ScreenText(hit.text, x: hit.x, y: hit.y))
             }
         }
@@ -46,15 +46,18 @@ enum CalculatorLabels {
         request.automaticallyDetectsLanguage = false
         request.usesLanguageCorrection = false
         request.minimumTextHeight = 0.01
-        let stages = try request.supportedComputeStageDevices
-        guard !stages.isEmpty else { throw CalculatorAgent.Rejection.labels }
+        let stages: [VNComputeStage: [MLComputeDevice]]
+        do { stages = try request.supportedComputeStageDevices }
+        catch { throw CalculatorAgent.Rejection.vision }
+        guard !stages.isEmpty else { throw CalculatorAgent.Rejection.vision }
         for (stage, devices) in stages {
             guard let cpu = devices.first(where: { if case .cpu = $0 { true } else { false } }) else {
-                throw CalculatorAgent.Rejection.labels
+                throw CalculatorAgent.Rejection.vision
             }
             request.setComputeDevice(cpu, for: stage)
         }
-        try VNImageRequestHandler(cgImage: image).perform([request])
+        do { try VNImageRequestHandler(cgImage: image).perform([request]) }
+        catch { throw CalculatorAgent.Rejection.vision }
         try Task.checkCancellation()
         return request.results ?? []
     }
@@ -64,7 +67,7 @@ enum CalculatorLabels {
         for observation in try recognize(image) {
             let box = observation.boundingBox
             guard let token = observation.topCandidates(1).first, token.confidence >= 0.7 else {
-                throw CalculatorAgent.Rejection.labels
+                throw box.midY > 0.8 ? CalculatorAgent.Rejection.header : CalculatorAgent.Rejection.confidence
             }
             labels += try expand(token.string, in: box) { range in
                 try? token.boundingBox(for: range)?.boundingBox
@@ -196,7 +199,7 @@ enum CalculatorLabels {
             } else if label.y >= 0.42, text.count == 1, text.first?.isNumber == true {
                 guard observed.insert(text).inserted, let other = readings.dropFirst().first(where: { $0.text == text }),
                       abs(label.x - other.x) < 0.02, abs(label.y - other.y) < 0.015
-                else { throw CalculatorAgent.Rejection.labels }
+                else { throw CalculatorAgent.Rejection.conflict }
             } else {
                 anchors.append(label)
             }
@@ -208,7 +211,7 @@ enum CalculatorLabels {
         // One independent pass on the very same frame. The original already
         // had to pass every other check; never pool counts or change tap centers.
         if observed.count < 4 {
-            guard let supplementary, !observed.isEmpty else { throw CalculatorAgent.Rejection.labels }
+            guard let supplementary, !observed.isEmpty else { throw CalculatorAgent.Rejection.insufficient }
             _ = try reconcile(supplementary(), with: readings, aspect: aspect, measuredOperators: measuredOperators)
         }
         return (screen, keys)
@@ -307,7 +310,7 @@ enum CalculatorLabels {
                 // Don't exempt arbitrary text at the top of another app.
                 let clock = label.x < 0.35 && text.wholeMatch(of: #/[0-9]{1,2}:[0-5][0-9]/#) != nil
                 let indicator = label.x > 0.65 && text.wholeMatch(of: #/(100|[0-9]{1,2})%?|5G|4G|LTE/#) != nil
-                guard clock || indicator else { throw CalculatorAgent.Rejection.labels }
+                guard clock || indicator else { throw CalculatorAgent.Rejection.header }
                 continue
             }
             if label.y < 0.42 {
@@ -343,7 +346,8 @@ enum CalculatorLabels {
             default: throw CalculatorAgent.Rejection.labels
             }
         }
-        guard display, clear, operation || measuredOperators, occupied.contains(17) else { throw CalculatorAgent.Rejection.labels }
+        guard clear else { throw CalculatorAgent.Rejection.clearKey }
+        guard display, operation || measuredOperators, occupied.contains(17) else { throw CalculatorAgent.Rejection.labels }
         return digits
     }
 }

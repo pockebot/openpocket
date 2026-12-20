@@ -31,6 +31,7 @@ final class DeviceLabController {
     private var target: DeviceID?
     private var session: DeviceSession?
     private var runtime: CellUseRuntime?
+    private var rejection: OfflineReceipt.FailureStage?
     private var visual: VisualAgent?
     private var generation = UUID()
     private var operation: Task<Void, Never>?
@@ -324,6 +325,7 @@ final class DeviceLabController {
         }
         let id = generation
         set(.starting, "等待本机画面和输入服务。此时不存图，也不向模型发送画面。")
+        if view?.visualMode == false { Task.detached(priority: .userInitiated) { DigitGlyphs.prepare() } }
         limit(35, "未收到本机画面或输入未就绪。请检查开发者服务、Wi-Fi 与系统版本。")
         operation = Task { [weak self] in
             guard let self else { return }
@@ -469,7 +471,11 @@ final class DeviceLabController {
             guard OfflineReceipt.write(runID: id, reason: .armed) else {
                 end(.failed, "无法保存离线验收标记，未执行。"); return
             }
-            run = CellUseRuntime(runID: id, session: session, agent: CalculatorAgent(plan: plan),
+            let agent = CalculatorAgent(plan: plan) { [weak self] issue in
+                guard let self, self.generation == id else { return }
+                self.rejection = OfflineReceipt.FailureStage(rawValue: issue.rawValue) ?? .unknown
+            }
+            run = CellUseRuntime(runID: id, session: session, agent: agent,
                                  configuration: CalculatorAgent.limits)
         }
         runtime = run
@@ -488,7 +494,7 @@ final class DeviceLabController {
                 let reason: String
                 switch snapshot.stopReason {
                 case "deliveryUncertainNoRetry": reason = "点按送达状态不明，请在计算器核对。"
-                case "agentFailed": reason = goal == nil ? "计算器画面、键盘布局或读数未通过校验。" : "画面、模型响应或实际读数未通过验证，未切换到其他模式。"
+                case "agentFailed": reason = goal == nil ? (self.rejection ?? .unknown).message : "画面、模型响应或实际读数未通过验证，未切换到其他模式。"
                 case "screenChangedDuringDecision": reason = "识别期间画面发生变化或无法复核，已停止。"
                 case "freshFrameTimedOut", "staleDecision", "decisionTimedOut", "runTimedOut":
                     reason = "没能在限时内用新画面核对结果。"
@@ -639,8 +645,10 @@ final class DeviceLabController {
             let reason: OfflineReceipt.Reason = final == .verified && CalculatorAgent.verified(snapshot)
                 ? .verified : final == .stopped ? .stopped : .failed
             reported = OfflineReceipt.write(runID: generation, observations: snapshot.observations.count,
-                                            acceptedTaps: snapshot.acceptedTapCount, reason: reason)
+                                            acceptedTaps: snapshot.acceptedTapCount, reason: reason,
+                                            failureStage: reason == .failed && snapshot.stopReason == "agentFailed" ? rejection : nil)
         }
+        rejection = nil
         armDeadline = nil
         generation = UUID()
         let opened = session
