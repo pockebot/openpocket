@@ -8,14 +8,14 @@
 
 ## 选择正确的测试包
 
-以下为 2026-12-19 的交付记录，路径相对仓库根目录。复现真机跨应用计算请选择 **Android 第 5 版**。第 7 版是离线验收候选，iOS 尚未通过跨应用控制验收。`output/mobile/` 为本机归档，不随 Git 分发；从源码重新构建不等于取得当时验收的二进制。
+以下为 2026-12-20 的交付记录，路径相对仓库根目录。复现真机跨应用计算请选择 **Android 第 5 版**。第 7 版是离线验收候选，iOS 尚未通过跨应用控制验收。`output/mobile/` 为本机归档，不随 Git 分发；从源码重新构建不等于取得当时验收的二进制。
 
 - **Android 0.3.0 (5)，Pixel 真机验收包**：使用 `output/mobile/OpenPocket-Android.apk`，最低 Android 11。按系统提示亲自开启无障碍，先清空 Google 计算器的当前算式并关闭历史面板。回到「说一句，交给手机」首页，保留本机规则，输入 `36+28`，点一次「自动执行」。Pixel 10 Pro / Android 16 上已完成 6 次点按，从最终结果栏读回 **64**，无需逐步批准、无需登录。旧版固定算式入口已撤下；其他任务可用下方「逐步审批模式」。见[操作说明与任务边界](../android/standalone/README.md)。
 - **Android 0.3.2 (7)，新候选包**：`output/mobile/android/Build7/OpenPocket-Android.apk`。增加模型计划与原始目标核对、受限中文分组应用题、语音回调检查；回执区分任务来源、已执行和已验证步数。八组禁网测试、签名和包对齐核验通过，未装机。上面链接的 Android 说明按这版编写，第 5 版没有新版回执字段。
 - **Android 0.3.1 (6)，历史候选包**：`output/mobile/android/Build6/OpenPocket-Android.apk`，更新授权校验和授权码失效处理，仅离线验证。第 5、6、7 版同包名、同签名，无法并装；三版均未验证真实 ChatGPT 账户登录或在线模型推理。
 - **iOS 标准版 0.2.3 (2)**：`output/mobile/ios/OpenPocket-iOS.ipa`，曾在 iPhone 16 Pro / iOS 27.4 上通过九项冷启动自检。用于下方本地任务和系统交接，不会跨应用点按。
 - **iOS [诊断版 0.2.4](../ios/DeviceLab/OnPhone/README.md)**：只检查合成图与本机模型，不向其他应用发送输入。第 6、7 版两种图源均未通过；第 8 版仅随包参考图通过。第 9 版前两次没有完整回执，后续目标 32 的运行取得回执：冷启动自检 9/9，手机渲染图第 0 步、随包图第 1 步均因标签检查失败而停止，本机模型不可用。详见[各版验收记录](mobile-acceptance.md)。
-- **iOS [控制版 0.3.1 (4)](../ios/DeviceLab/README.md)**：ARM64 主程序与内置 Packet Tunnel 已编译。没有符合要求的签名，目前不可安装，也没有真机点按或在线模型验收结果。标准版、诊断版和控制版使用同一应用标识，不能并装。
+- **iOS [控制版 0.3.1 (9)](../ios/DeviceLab/README.md)**：单包内置 Packet Tunnel。主程序和扩展签名均覆盖这台 iPhone 16 Pro，安装和冷启动自检 9/9 已通过。开发签名包位于本机 `output/mobile/ios-control/Build9/OpenPocket-iOS-Control.ipa`，不随 Git 分发。跨应用输入必须另验。标准版、诊断版和控制版使用同一应用标识，不能并装。
 
 ### iOS 单包控制实验：两个模式如何区分
 

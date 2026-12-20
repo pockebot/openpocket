@@ -1,6 +1,6 @@
 # OpenPocket mobile · 内部候选包验收
 
-2026-12-19，验收记录更新至 iOS 诊断第 9 版补测和控制版视觉模式离线验证。Android 第 5 版实测一次启动的计算器操作，iOS 标准版实测端内自检，**不等同于双端真机闭环、全量桌面能力迁移或上架验收**。安装及共同测试用例见[移动端说明](mobile.md)，早期里程碑见[版本沿革](mobile-history.md)。本地签名产物和设备记录位于 `output/mobile/`，不进 Git。
+2026-12-20，验收记录更新至 iOS 单包控制版第 9 版。Android 第 5 版实测一次启动的计算器操作，iOS 标准版实测端内自检，**不等同于双端真机闭环、全量桌面能力迁移或上架验收**。安装及共同测试用例见[移动端说明](mobile.md)，早期里程碑见[版本沿革](mobile-history.md)。本地签名产物和设备记录位于 `output/mobile/`，不进 Git。
 
 | 范围 | 已留证 | 仍需独立确认 |
 |---|---|---|
@@ -11,7 +11,7 @@
 | Android 历史版 `2ca6d70`，0.2.0 (3) | **Android 14 模拟器跨应用通过**：独立 UID 的 Pocket Lab 中输入、点按、检查、滚动；9 组 UI 回归、首屏和拒绝授权、136 项核心断言、技能测试、10 组离线模型请求、v3 验签及安装包哈希一致 | 不能将旧版模拟器覆盖计入新包真机实测 |
 | iPhone 标准版（自检入口 `1a56e1c`），0.2.3 (2) | **iPhone 16 Pro / iOS 27.4 真机**曾安装标准版签名包、回读版本、冷启动自检 9/9、正常启动；Xcode 26.6 / iOS 26.5 模拟器 10 项 XCUITest 同批通过，0 跳过；9 项自检和 13 项 WebKit 检查通过；开发签名、IPA 解包比对通过 | 控制版另列；真机语音、端侧/云端模型与系统交接尚未验证 |
 | iPhone 诊断版 0.2.4 (6–9) | 各版均有九项自检和合成图回执。仅第 8 版随包图通过；第 9 版补测目标 32，两个图源分别在第 0、1 步失败 | 双图源从未同时通过；本机模型不可用。诊断版无法向其他应用发送输入 |
-| iOS 27 单包控制版 0.3.1 (4) | ARM64 主程序和内嵌 Packet Tunnel 已编译；Mac 禁网运行时 64 项通过。视觉模式通过离线协议及合成图验证，另有一张真实截图离线筛选记录 | **仍未签名、未装机**。待团队确认协议与用途、取得两个标识的描述文件及签名、本人配对和 VPN 同意。未验证语音、真实模型、手机画面传输或实际输入 |
+| iOS 27 单包控制版 0.3.1 (9) | iPhone 16 Pro / iOS 27.4：主 App 和 Packet Tunnel 均通过签名、描述文件和设备覆盖检查；装机回读版本及冷启动自检 9/9。断开 USB 后，用户确认本机广播名称和监听端口匹配 | 系统设置有输入框；尚无本次配对完成、画面连接或点按的证据。不使用付费模型、不发送画面 |
 | 桌面衔接 | TypeScript 构建与检查、58 项相关 Node 测试、10 组双端规划对照；从显式移动元数据导出模板 | 不自动迁移插件、脚本或个人配置 |
 
 Android 系统计算器和独立测试包分开验证；后者使用另一个进程的无网络夹具；真实控件执行和模型协议的离线响应分开测试。Android 16（API 36.1）临时模拟器按本地镜像修正 AVD 目标后启用硬件加速：旧版 0.2.0 (3) 通过冷启动、四步本地任务、拒绝与启用无障碍、独立 UID 的三步操作和批准前停止；不是 Android 14 的九组全量复跑。记录：`output/mobile/android/Build3/Api36Acceptance/README.md`。最低 Android 11 的四类 API 静态检查通过，未在 Android 11 设备运行。iOS 标准版的网页输入和点击仅针对内置测试页；该版截图识别使用合成图，外部页面用静态 HTML 测试。iOS 另有 60 项真实会话与离线模型联合断言。两端未使用真实付费 API，未上传用户图像。
@@ -47,7 +47,7 @@ Android 三份 APK 使用同一签名证书，按 SHA-256 区分。以下路径�
 
 第 9 版补测回执在 `output/mobile/ios-probe/Build9/Acceptance/`。目标由 26 + 6 生成，策略检查的是合成读数序列 `0 → 3 → 32`，不是输入算式。初始读数的设备渲染图在宽度 1080 时只匹配三个数字键；缩放到 810、540 后局部复核一致，不代表整条任务通过。此次未进行模型推理，没有观察或操作系统计算器。前两次缺失回执的原因未定。
 
-### 单包控制版 0.3.1 (4)：模型模式只通过离线验证
+### 单包控制版 0.3.1：安装和控制分开验收
 
 控制版的「视觉模型」与「离线诊断」是两条独立路径，和上面的普通签名诊断包也不同。新版本已把[视觉入口](../ios/DeviceLab/Host/DeviceLabView.swift)接到 ARM64 主程序，单包中包含 Packet Tunnel 扩展。以下证据不可互相替代：
 
@@ -56,7 +56,11 @@ Android 三份 APK 使用同一签名证书，按 SHA-256 区分。以下路径�
 - **Mac 禁网运行时**：[64 项联测](../ios/DeviceLab/RuntimeTests/README.md)通过。新增 HEVC 编解码和视频帧会话校验，见[视频测试](../ios/DeviceLab/RuntimeTests/LiveCodecTests.swift)。新增视觉用例用合成的 `9−4=` 画面、模拟回复和内存输入接收端，检查四个动作、五帧读回以及决策时画面变化立即停止。它验证了输入适配器，不证明系统计算器收到点按。
 - **历史离线路径**：0.3.0 (3) 的同帧字形核对见 `9709b48`。当时 Mac 合成图 70 个允许的两位数目标通过，另外 20 个在输入前拒绝。此前的 61 项运行时、22 项 cell-use 基础、55 项 Rust 库及 3 项头文件检查不重复计入新模式。
 
-Xcode 为主程序和扩展申请开发描述文件均返回 `PLA Update available`，现有通配描述文件不含 Network Extensions。处理团队协议本身不能证明网络扩展用途获准。[离线签名预检](../ios/DeviceLab/Compat/profile-check.md)只核对本地材料，不能证明 iOS 27.4 系统接口兼容或真机点按成功。
+早期 `PLA Update available` 阻塞已解除。团队确认测试用途后，主 App 与扩展取得开发描述文件和签名。[离线签名预检](../ios/DeviceLab/Compat/profile-check.md)在打包时指定设备核验两份描述文件；离线验包仅证明存在共同设备，不表示开发者服务或点按可用。
+
+第 6 版用短名称和配对阶段区分本轮服务。第 7 版先配对后启用隧道；第 8 版复用已发布的端口并提前申请后台时间。第 7、8 版均只看到监听及广播发布，未观察到连接成功或出码事件。第 9 版只解析本机已发布的服务，核对名称和端口；结果一致不表示 Settings 已连入。只在明确的系统配对码页面等待 App 出码，见[分步说明](../ios/DeviceLab/README.md)。
+
+本机 `output/mobile/ios-control/Build9/OpenPocket-iOS-Control.ipa` 的 SHA-256 为 `9db4f60c0c86f6f3f027889cff4d20830da3d96161ba62aafdc126306dc9e05f`。同目录 `Acceptance/self-test-9.json` 是启动自检，不是操作回执。只有[离线执行回执](../ios/DeviceLab/Compat/offline-receipt.mjs)核对本次版本、时间、三次观察与两次输入，并获真机独立读数确认后，才认定该次离线任务通过。
 
 ## 无设备复验
 
@@ -74,14 +78,15 @@ bash android/standalone/test-voice.sh
 bash android/standalone/test-receipt.sh
 bash android/standalone/test-model-binding.sh
 bash android/standalone/test-chat-auth.sh
-node --test ios/DeviceLab/OnPhone/verify.test.mjs ios/DeviceLab/Compat/profile-check.test.mjs
+node --test ios/DeviceLab/OnPhone/verify.test.mjs ios/DeviceLab/Compat/profile-check.test.mjs ios/DeviceLab/Compat/offline-receipt.test.mjs
+bash ios/DeviceLab/Tests/test-pairing-endpoint.sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash ios/test-core.sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer node scripts/test-mobile-plans.mjs
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash ios/DeviceLab/VisualTests/test-visual.sh ios/DeviceLab/.build/cell-use
 bash scripts/verify-mobile.sh
 ```
 
-视觉测试要求已存在的固定版本 cell-use 源码，不传截图路径时仅用合成图和内存回复。最后一步的[验包脚本](../scripts/verify-mobile.sh)要求本地原始交付目录。它对顶层 Android 第 4、5 版分别核对对应回执，本次顶层是第 5 版；检查 iOS 标准包，并在归档存在或交付报告列出时检查 Android 候选包和 iOS 诊断包。它不验证未签名控制版、不查询当前装机状态，也不重演真机操作。新构建须另存并重新验收，不能覆盖旧哈希。模拟器专用 UI 脚本不可用于真机。
+视觉测试要求已存在的固定版本 cell-use 源码，不传截图路径时仅用合成图和内存回复。最后一步的[验包脚本](../scripts/verify-mobile.sh)要求本地原始交付目录。它对顶层 Android 第 4、5 版分别核对对应回执，本次顶层是第 5 版；检查 iOS 标准包，并在归档存在或交付报告列出时检查 Android 候选包、iOS 诊断包及已签名控制包（第 4–9 版）。它不验证未签名控制版、不查询当前装机状态，也不重演真机操作。新构建须另存并重新验收，不能覆盖旧哈希。模拟器专用 UI 脚本不可用于真机。
 
 ### 诊断包：回执完整不等于通过
 
