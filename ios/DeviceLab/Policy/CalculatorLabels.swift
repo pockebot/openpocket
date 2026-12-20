@@ -32,9 +32,72 @@ enum CalculatorLabels {
                 readings.append(ScreenText(hit.text, x: hit.x, y: hit.y))
             }
         }
-        let labels = try fullLabels(image)
+        let local = try localOCRImage(image)
+        let labels = try fullLabels(local)
         return try reconcile(labels, with: readings, aspect: aspect,
-                             measuredOperators: true, supplementary: { try scaledLabels(image) })
+                             measuredOperators: true, supplementary: { try scaledLabels(local) })
+    }
+
+    // Only used after the dark calculator, all digits and operator surrounds
+    // have been measured. Inspect the header before excluding the two
+    // toolbar icons that Vision can misinterpret as low-confidence text.
+    static func localOCRImage(_ image: CGImage) throws -> CGImage {
+        let w = image.width, h = image.height
+        guard (320...2048).contains(w), (640...4096).contains(h),
+              let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
+                  bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue),
+              let rgb = context.data?.assumingMemoryBound(to: UInt8.self)
+        else { throw CalculatorAgent.Rejection.image }
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        // Clock, indicators and the two ends of the compact island. No
+        // exemption for an expanded banner, title or alert in the center.
+        let bar = h * 63 / 1000
+        var left = [Int](repeating: 0, count: 4), right = left
+        var hasChrome = false
+        for y in 0..<(h / 5) {
+            let fy = Double(y) / Double(h)
+            for x in 0..<w {
+                let p = (y * w + x) * 4
+                guard rgb[p + 3] == 255 else { throw CalculatorAgent.Rejection.image }
+                let peak = max(rgb[p], rgb[p + 1], rgb[p + 2])
+                if peak <= 24 { continue }
+                hasChrome = true
+                let fx = Double(x) / Double(w)
+                if y < bar {
+                    let indicator = (0.018...0.055).contains(fy) && (fx < 0.23 || fx > 0.745)
+                    let island = (0.012...0.062).contains(fy) && (0.25...0.75).contains(fx)
+                    let end = fx < 0.36 || fx > 0.64
+                    if indicator || (island && (end || peak < 64)) { continue }
+                } else {
+                    // Only the two round toolbar footprints may interrupt the
+                    // black band above the readout. Require compact white
+                    // ink in each quadrant, not a bar or a filled circle.
+                    let dx = min(fx, 1 - fx) - 0.094
+                    let dy = (fy - 0.096) * Double(h) / Double(w)
+                    if dx * dx + dy * dy < 0.062 * 0.062 {
+                        if peak < 130 { continue }
+                        guard abs(dx) < 0.030, abs(dy) < 0.032,
+                              peak - min(rgb[p], rgb[p + 1], rgb[p + 2]) < 45
+                        else { throw CalculatorAgent.Rejection.header }
+                        let index = (dx < 0 ? 0 : 1) + (dy < 0 ? 0 : 2)
+                        if fx < 0.5 { left[index] += 1 } else { right[index] += 1 }
+                        continue
+                    }
+                }
+                throw CalculatorAgent.Rejection.header
+            }
+        }
+        if hasChrome {
+            guard (left + right).allSatisfy({ (0.000045...0.00052).contains(Double($0) / Double(w * w)) })
+            else { throw CalculatorAgent.Rejection.header }
+        }
+        let hidden = h * 13 / 100
+        context.fill(CGRect(x: 0, y: h - hidden, width: w, height: hidden))
+        guard let local = context.makeImage() else { throw CalculatorAgent.Rejection.image }
+        return local
     }
     #endif
 

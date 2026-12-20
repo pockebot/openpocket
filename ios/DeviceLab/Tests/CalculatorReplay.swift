@@ -14,6 +14,7 @@ enum CalculatorReplay {
             exit(2)
         }
         do {
+            DigitGlyphs.prepare()
             let frame = CalculatorAgentTests.observation(png, width: image.width, height: image.height)
             let decision = try await CalculatorAgent(plan: plan).nextAction(for: frame)
             guard case .tap(let x, let y) = decision.action, let digit = Int(plan.first),

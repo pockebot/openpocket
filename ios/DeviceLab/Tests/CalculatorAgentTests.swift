@@ -408,6 +408,7 @@ enum CalculatorAgentTests {
         CalculatorGoalTests.run()
         DigitGlyphsTests.run()
         try CalculatorColumnsTests.run()
+        try CalculatorHeaderTests.run()
         if CommandLine.arguments.dropFirst().elementsEqual(["--sweep"]) {
             try await sweep()
             return
