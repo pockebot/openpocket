@@ -7,8 +7,9 @@ import UniformTypeIdentifiers
 /// Offline first observation only. Never connect a device or call a model.
 /// Use an explicitly supplied, cleared calculator PNG, without notifications.
 enum CalculatorReplay {
-    static func run(target: String) async {
-        guard let plan = CalculatorPlan(target), let (png, image) = maskedPNG() else {
+    static func run(target: String, masked: Bool) async {
+        let mode = masked ? "masked" : "live-policy"
+        guard let plan = CalculatorPlan(target), let (png, image) = readPNG(masked: masked) else {
             print("FAIL: expected an allowed target and a portrait calculator PNG on stdin")
             exit(2)
         }
@@ -21,10 +22,11 @@ enum CalculatorReplay {
                 print("FAIL: unexpected offline decision")
                 exit(1)
             }
-            print("PASS: masked offline first frame, zero display, requested digit center; no input sent")
+            print("PASS: \(mode) offline first frame, zero display, requested digit center; no input sent")
         } catch {
             let reason = (error as? CalculatorAgent.Rejection).map { String(describing: $0) } ?? "processing"
-            print("FAIL: masked offline first frame rejected (\(reason)); no input sent")
+            print("FAIL: \(mode) offline first frame rejected (\(reason)); no input sent")
+            guard masked else { exit(1) }
             // Counts only. Do not print the image, path, coordinates or observed text.
             if let d = try? CalculatorOCR.read(image).diagnostics {
                 print("Column scan: \(d.missingDigits.count) missing, \(d.ambiguousDigits.count) ambiguous")
@@ -40,7 +42,7 @@ enum CalculatorReplay {
         }
     }
 
-    private static func maskedPNG() -> (Data, CGImage)? {
+    private static func readPNG(masked: Bool) -> (Data, CGImage)? {
         let input = FileHandle.standardInput.readData(ofLength: 16_777_217)
         guard (1...16_777_216).contains(input.count),
               let source = CGImageSourceCreateWithData(input as CFData, nil),
@@ -56,6 +58,7 @@ enum CalculatorReplay {
                                       space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
         else { return nil }
+        if !masked { return (input, image) }
         context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         let hidden = (h + 4) / 5
         context.setFillColor(CGColor(gray: 0, alpha: 1))

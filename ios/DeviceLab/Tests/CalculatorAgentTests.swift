@@ -401,8 +401,8 @@ enum CalculatorAgentTests {
     }
 
     static func main() async throws {
-        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--first-step" {
-            await CalculatorReplay.run(target: CommandLine.arguments[2])
+        if CommandLine.arguments.count == 3, ["--first-step", "--live-step"].contains(CommandLine.arguments[1]) {
+            await CalculatorReplay.run(target: CommandLine.arguments[2], masked: CommandLine.arguments[1] == "--first-step")
             return
         }
         CalculatorGoalTests.run()

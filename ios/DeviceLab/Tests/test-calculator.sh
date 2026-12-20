@@ -6,9 +6,9 @@ cell="${1:?Pass the path to the pinned cell-use checkout}"
 shift
 # Optional: --first-step 42 < /path/to/cleared-calculator.png
 # Accept an explicit PNG on stdin only. No screenshot path in process arguments.
-[[ $# -eq 0 || ( $# -eq 1 && "$1" == --sweep ) || ( $# -eq 2 && "$1" == --first-step ) ]] || exit 2
+[[ $# -eq 0 || ( $# -eq 1 && "$1" == --sweep ) || ( $# -eq 2 && ( "$1" == --first-step || "$1" == --live-step ) ) ]] || exit 2
 profile='(version 1) (allow default) (deny network*)'
-if [[ ${1:-} == --first-step ]]; then
+if [[ $# -eq 2 ]]; then
     [[ ! -t 0 && "$2" =~ ^[2345789][0-9]$ ]] || exit 2
     [[ "$(git -C "$cell" rev-parse HEAD)" == e2e9b7aab1d84741396a11d5ec0a1c218f222e8c ]]
     [[ -z "$(git -C "$cell" status --porcelain -- Sources/CellUse Runtime/Sources/PhoneProbeCore)" ]]
