@@ -273,6 +273,7 @@ struct DeviceLabView: View {
         case .connecting:
             Text("等待系统授权和本机隧道连接。请留在此页。")
         case .unpaired:
+            Text("本机 OpenPocket 使用 DeviceHub 的电脑配对协议，设置中可能显示电脑图标。只选本次的 OpenPocket 短名称，不用连接电脑。")
             Text("点按后请先留在本页，核对本地网络权限。等到显示「已可发现」再切到本机设置。")
             Text("只在本机系统设置中输入配对码。若同意通知，切到设置后可能临时显示配对码，请留意锁屏隐私。不要转发或告诉他人。")
             Button("与本机配对") { model.controller.pair() }

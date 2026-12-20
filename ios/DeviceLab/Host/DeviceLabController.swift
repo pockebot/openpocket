@@ -23,6 +23,7 @@ final class DeviceLabController {
     private var canNotify = false
     private var pairingRecorder: DiagnosticRecorder?
     private var advertisedName = ""
+    private var pairingEndpoint: PairingEndpoint?
     private var client: DeviceHubClient?
     private var target: DeviceID?
     private var session: DeviceSession?
@@ -80,8 +81,14 @@ final class DeviceLabController {
         // device identifier, or the identity stored in the pairing vault.
         advertisedName = "OpenPocket-" + String(UUID().uuidString.prefix(4))
         pairingRecorder = recorder
+        let endpoint = PairingEndpoint()
+        pairingEndpoint = endpoint
+        // Match the upstream Pairable Host protocol profile, but not its
+        // generic display name. Settings must identify this exact app/run.
+        let profile = try DeviceHubProductionComposition.makeTransportConfiguration(controllerDeviceName: advertisedName)
         let config = try DeviceHubTransportConfiguration(controllerDisplayName: advertisedName,
-            controllerModel: "iPhone", remoteTargetPolicy: .authenticatedDevices)
+            controllerModel: profile.controllerModel, remoteTargetPolicy: .authenticatedDevices,
+            requestedPairingPort: endpoint.port)
         let persistence = PairingPersistenceClient.live(descriptor: .pairingVault(service: "ai.openpocket.mobile.lab"))
         return DeviceHubClient.live(nativeSessions: native, configuration: config,
                                     diagnostics: recorder, pairingPersistence: persistence)
@@ -201,7 +208,7 @@ final class DeviceLabController {
 
     func pair() {
         guard view?.phase == .unpaired, UIApplication.shared.applicationState == .active else { return }
-        guard let client else { return }
+        guard let client, let endpoint = pairingEndpoint else { return }
         let id = generation
         set(.pairing, "请留在本页，核对通知和本地网络权限，等待显示「已可发现」。")
         limit(90, "未能发布配对服务，请检查本地网络授权和 Wi-Fi。")
@@ -212,11 +219,16 @@ final class DeviceLabController {
             let settings = await notifications.notificationSettings()
             guard generation == id, !Task.isCancelled else { return }
             canNotify = allowed && settings.authorizationStatus == .authorized && settings.alertSetting == .enabled
+            var published = false
             do {
                 for try await event in client.pair(PairingRequest()) {
                     guard generation == id, !Task.isCancelled else { return }
                     switch event {
                     case .advertising:
+                        endpoint.published()
+                        published = true
+                        acquireLease()
+                        guard generation == id, lease != .invalid else { return }
                         let hint = canNotify ? "若没有横幅，请切回本页查看配对码。" : "通知横幅不可用，系统要求输入配对码时请切回本页查看。"
                         set(.pairing, "已可发现。现在前往本机「设置 → 隐私与安全性 → 开发者模式」，只选择「\(advertisedName)」。" + hint)
                         limit(90, "未在时限内完成配对。请等显示「已可发现」后再切到本机设置。")
@@ -239,6 +251,7 @@ final class DeviceLabController {
                 }
             } catch {
                 if generation == id {
+                    if !published { endpoint.failedBeforePublication() }
                     end(.failed, "配对：" + Self.connectionMessage(error, fallback: "未完成配对，请检查本地网络权限和开发者模式。"))
                 }
                 return
@@ -555,6 +568,7 @@ final class DeviceLabController {
         client = nil
         pairingRecorder = nil
         advertisedName = ""
+        pairingEndpoint = nil
         target = nil
         canNotify = false
         clearNotice()
