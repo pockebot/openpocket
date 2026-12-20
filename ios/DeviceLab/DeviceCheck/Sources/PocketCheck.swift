@@ -32,6 +32,29 @@ final class PocketCheck: XCTestCase {
         print("POCKET_CHECK: offline-mode")
     }
 
+    func testEmptyVaultPreflight() {
+        testOfflineSelector()
+        let app = XCUIApplication(bundleIdentifier: "ai.openpocket.mobile")
+        let prepare = app.buttons["lab.prepare"]
+        guard clear(app), app.staticTexts["lab.progression"].exists else {
+            return XCTFail("STOP: offline mode changed")
+        }
+        if !prepare.exists || !prepare.isHittable { app.swipeUp(velocity: .slow) }
+        guard clear(app), prepare.waitForExistence(timeout: 3), prepare.isHittable else {
+            return XCTFail("STOP: not at preflight")
+        }
+        prepare.tap()
+        let compare = app.buttons["lab.compare"]
+        if !compare.waitForExistence(timeout: 2), clear(app), app.buttons["lab.pair"].exists {
+            app.swipeUp(velocity: .slow)
+        }
+        guard compare.waitForExistence(timeout: 5), app.buttons["lab.pair"].exists,
+              clear(app), !app.buttons["lab.tunnel"].exists else {
+            return XCTFail("STOP: comparison unavailable")
+        }
+        print("POCKET_CHECK: comparison-available")
+    }
+
     private func hasReading(_ text: String, in app: XCUIApplication) -> Bool {
         // No hierarchy dump. Query only the expected reading, separate from
         // the keypad. Never echo actual labels, values or previous expressions.
