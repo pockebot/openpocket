@@ -4,7 +4,7 @@
 
 ## 边界
 
-**2026-12-20 · iPhone 16 Pro / iOS 27.4：控制版 0.3.1 (10) 已安装，应用自检 9/9。** 自检不检查本机配对、画面连接或输入。早期的[独立诊断版](OnPhone/README.md)使用合成图；详见[按构建号区分的验收记录](../../docs/mobile-acceptance.md)。
+**2026-12-20 · iPhone 16 Pro / iOS 27.4：控制版 0.3.1 (10) 已安装，应用自检 9/9。** 用户另行确认本机已配对。自检不检查配对、画面连接或输入。早期的[独立诊断版](OnPhone/README.md)使用合成图；详见[按构建号区分的验收记录](../../docs/mobile-acceptance.md)。
 
 前置条件不只是技术签名。请团队持有人先核实 [Apple 开发者许可协议第 26 页 G 节](https://developer.apple.com/support/downloads/terms/apple-developer-program/Apple-Developer-Program-License-Agreement-English.pdf#page=26) 对网络功能主用途及授权的限制。不能假定手机操作助手符合要求；仅在符合适用条款且获得所需权限时才继续配置及设备验证。
 
@@ -47,7 +47,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash ios/DeviceLab/Comp
 1. **设备身份验证（可能出现）**：仅在本人手动打开的苹果系统「设置」明确要求 iPhone 密码时，由本人在该系统页确认身份。此时 App 可能仍显示「尚未收到系统请求」。OpenPocket 不收集解锁密码，不能在 App、聊天或配对码框中输入它。
 2. **开发者配对码**：系统明确要求配对码后，才使用本次 OpenPocket 显示的码。没有横幅就切回 OpenPocket；仅在系统的配对码框输入。不要尝试旧码，不要发送数字、通知、截图或配对记录。如果标题不明确，或已完成第一步仍无新码，取消本轮，不重置设备或系统权限。
 
-参考：[StikPair #9 当事人确认](https://github.com/StikDebug/StikPair/issues/9#issuecomment-5438282685)、[LL Pair 中文说明第 04 步](https://locationlab.net/ll-pair/support?lang=zh-Hans)、[WrapPin #49](https://github.com/suversal/WrapPin/issues/49#issuecomment-6919272333)。这些是同类应用的经验，不能替代本机实测。电脑通过 XCUITest 驱动的操作须另列，不算单包控制通过。
+参考：[StikPair #9 当事人确认](https://github.com/StikDebug/StikPair/issues/9#issuecomment-5438282685)、[LL Pair 中文说明第 04 步](https://locationlab.net/ll-pair/support?lang=zh-Hans)、[WrapPin #49](https://github.com/suversal/WrapPin/issues/49#issuecomment-6919272333)。本次真机也由用户确认经历了上述两个独立提示。电脑通过 XCUITest 驱动的操作须另列，不算单包控制通过。
 
 ## 上游构建与结构检查
 
