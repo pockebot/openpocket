@@ -15,7 +15,7 @@ check() {
     local bundle=$1 identifier=$2 executable=$3
     [[ "$(value "$bundle" CFBundleIdentifier)" == "$identifier" ]]
     [[ "$(value "$bundle" CFBundleShortVersionString)" == 0.3.1 ]]
-    [[ "$(value "$bundle" CFBundleVersion)" == 8 ]]
+    [[ "$(value "$bundle" CFBundleVersion)" == 9 ]]
     [[ "$(value "$bundle" CFBundleExecutable)" == "$executable" ]]
     [[ "$(value "$bundle" DTPlatformName)" == iphoneos ]]
     [[ "$(xcrun lipo -archs "$bundle/$executable")" == arm64 ]]
