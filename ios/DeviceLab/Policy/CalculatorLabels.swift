@@ -256,8 +256,11 @@ enum CalculatorLabels {
         for label in vision {
             let text = label.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if (0.08..<0.42).contains(label.y) {
-                guard !seenDisplay, text == readout.text, abs(label.x - readout.x) < 0.025,
-                      abs(label.y - readout.y) < 0.02 else { throw CalculatorAgent.Rejection.display }
+                guard !seenDisplay else { throw CalculatorAgent.Rejection.readoutCount }
+                guard abs(label.x - readout.x) < 0.025, abs(label.y - readout.y) < 0.02 else {
+                    throw CalculatorAgent.Rejection.readoutPosition
+                }
+                guard text == readout.text else { throw CalculatorAgent.Rejection.readoutConflict }
                 seenDisplay = true
             } else if label.y >= 0.42, text.count == 1, text.first?.isNumber == true {
                 guard observed.insert(text).inserted, let other = readings.dropFirst().first(where: { $0.text == text }),

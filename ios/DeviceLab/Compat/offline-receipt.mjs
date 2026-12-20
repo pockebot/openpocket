@@ -9,6 +9,7 @@ const fields = ["acceptedTaps", "build", "observations", "reason", "runID",
 const stagedFields = [...fields, "failureStage"].sort();
 const failureStages = new Set([
     "sequence", "stale", "geometry", "image", "layout", "labels", "display", "header",
+    "readoutCount", "readoutPosition", "readoutConflict",
     "readoutGlyph", "keyGlyph", "vision", "confidence", "conflict", "insufficient", "clearKey", "unknown"
 ]);
 const uuid = /^[0-9A-F]{8}-(?:[0-9A-F]{4}-)4[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}$/;

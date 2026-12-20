@@ -180,6 +180,19 @@ enum CalculatorAgentTests {
         // tokens only. It must not stand in for a clear key, digit or value.
         let dark = try CalculatorLabels.reconcile(missingOperator, with: readings, aspect: 0.46, measuredOperators: true)
         precondition(dark.1.count == 10 && dark.0.display == "0")
+        let problems: [([ScreenText], CalculatorAgent.Rejection)] = [
+            ([labels[10], labels[10]], .readoutCount),
+            ([ScreenText("0", x: 0.42, y: 0.345)], .readoutPosition),
+            ([ScreenText("O", x: 0.909, y: 0.345)], .readoutConflict),
+            ([ScreenText("8", x: 0.909, y: 0.345)], .readoutConflict)
+        ]
+        for (extra, expected) in problems {
+            do {
+                _ = try CalculatorLabels.reconcile(missingOperator + extra, with: readings,
+                                                   aspect: 0.46, measuredOperators: true)
+                preconditionFailure("Accepted conflicting readout evidence")
+            } catch let issue as CalculatorAgent.Rejection { precondition(issue == expected) }
+        }
         for invalid in [Array(missingOperator.dropFirst()), Array(missingOperator.dropLast()),
                         missingOperator + [ScreenText("8", x: 0.91, y: 0.345)],
                         missingOperator + [ScreenText("1", x: 0.148, y: 0.557)],

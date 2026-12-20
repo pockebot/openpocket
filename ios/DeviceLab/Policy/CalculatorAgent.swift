@@ -29,6 +29,7 @@ struct CalculatorAgent: PhoneAgent {
     enum Rejection: String, Error, Equatable, Sendable {
         case ended, sequence, stale, geometry, image, layout, labels, display
         case header, readoutGlyph, keyGlyph, vision, confidence, conflict, insufficient, clearKey, unknown
+        case readoutCount, readoutPosition, readoutConflict
     }
 
     private let run: Run

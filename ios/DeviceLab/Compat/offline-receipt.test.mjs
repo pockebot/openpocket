@@ -43,6 +43,7 @@ test("only failed runs can report a known stage; older failures remain readable"
     const verbose = { ...opts, showStage: true };
     assert.equal(verify(report(failure), verbose, now), "failed");
     for (const failureStage of ["sequence", "stale", "geometry", "image", "layout", "labels", "display",
+        "readoutCount", "readoutPosition", "readoutConflict",
         "header", "readoutGlyph", "keyGlyph", "vision", "confidence", "conflict", "insufficient", "clearKey", "unknown"]) {
         const body = report({ ...failure, failureStage });
         assert.equal(verify(body, opts, now), "failed");

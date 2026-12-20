@@ -8,6 +8,7 @@ enum OfflineReceipt {
     enum FailureStage: String, Codable, Sendable {
         case sequence, stale, geometry, image, layout, labels, display, header
         case readoutGlyph, keyGlyph, vision, confidence, conflict, insufficient, clearKey, unknown
+        case readoutCount, readoutPosition, readoutConflict
 
         var message: String {
             switch self {
@@ -19,6 +20,9 @@ enum OfflineReceipt {
             case .readoutGlyph: "无法辨认计算器显示区的数字。"
             case .keyGlyph: "未能逐一辨认十个数字键。"
             case .display: "计算器读数与预期不符，或有多余读数。"
+            case .readoutCount: "文字识别在显示区发现多个读数。"
+            case .readoutPosition: "显示区文字与数字图形的位置不一致。"
+            case .readoutConflict: "显示区文字与数字图形的识别结果不一致。"
             case .conflict: "文字识别与按键图形不一致。"
             case .confidence: "本机文字识别置信度不足。"
             case .vision: "本机文字识别服务不可用。"
