@@ -152,6 +152,27 @@ for build in 7 8 9 10; do
     fi
 done
 
+# Signed control archives contain the VPN extension; they must not be
+# validated as plain apps. Never look up a team, account, key or device.
+for build in 4 5; do
+    relative="ios-control/Build$build"
+    if [[ ! -e "$dir/$relative" ]] && ! grep -qF "$relative/" "$dir/ACCEPTANCE.md"; then continue; fi
+    control="$dir/$relative/Payload/OpenPocket.app"
+    archive="$dir/$relative/OpenPocket-iOS-Control.ipa"
+    [[ $(plutil -extract CFBundleVersion raw "$control/Info.plist") == "$build" ]]
+    [[ $(plutil -extract CFBundleShortVersionString raw "$control/Info.plist") == 0.3.1 ]]
+    bash ios/DeviceLab/Compat/profile-check.sh "$control"
+    unzip -tq "$archive"
+    entries=$(zipinfo -1 "$archive" | grep -v '/$')
+    expected=$(find "$control" -type f | wc -l)
+    [[ $(wc -l <<<"$entries") -eq "$expected" && $(sort -u <<<"$entries" | wc -l) -eq "$expected" ]]
+    while IFS= read -r entry; do
+        [[ "$entry" =~ ^Payload/OpenPocket\.app/[a-zA-Z0-9_@.~/+-]+$ && "$entry" != *'..'* ]]
+        unzip -p "$archive" "$entry" | cmp - "$dir/$relative/$entry"
+    done <<<"$entries"
+    files+=("$relative/OpenPocket-iOS-Control.ipa")
+done
+
 # Compare signer certificate digests, never the release key or printed identity.
 signer() {
     "$tools/apksigner" verify --min-sdk-version 30 --print-certs "$1" |
