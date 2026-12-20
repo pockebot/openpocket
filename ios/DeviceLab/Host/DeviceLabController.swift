@@ -80,6 +80,39 @@ final class DeviceLabController {
                                     diagnostics: recorder, pairingPersistence: persistence)
     }
 
+    /// Only use typed, public errors here. Underlying errors can contain
+    /// addresses, device names or other private transport information.
+    private static func connectionMessage(_ error: Error, fallback: String) -> String {
+        if let failure = error as? TunnelError {
+            switch failure {
+            case .invalidAddresses, .invalidConfiguration: return "本机 VPN 配置不兼容或有重复，请检查 OpenPocket 的 VPN 配置。"
+            case .operationInProgress, .configurationInUse: return "本机 VPN 仍在切换，请等状态稳定后再试。"
+            case .connectionTimedOut: return "启动本机 VPN 超时，请检查系统中的 OpenPocket VPN 状态。"
+            case .connectionStopped, .packetWriteFailed: return "本机 VPN 启动时中断，请检查系统中的 OpenPocket VPN 状态。"
+            @unknown default: return fallback
+            }
+        }
+        guard let failure = error as? DeviceHubError else { return fallback }
+        switch failure {
+        case .localNetworkDenied: return "没有本地网络权限。请在「设置 → 隐私与安全性 → 本地网络」查看 OpenPocket 的权限。"
+        case .pairingTimedOut: return "配对超时。请等显示「已可发现」后再切到本机设置。"
+        case .pairingRejected: return "系统未接受本次配对。请确认只选择本机的 OpenPocket。"
+        case .incorrectPairingCode: return "本次配对码不匹配。请重新配对，只在本机设置中输入新码。"
+        case .needsPairing: return "本机尚未完成配对，请先配对。"
+        case .developerModeDisabled: return "本机开发者模式不可用，请检查系统设置。"
+        case .deviceLocked: return "设备已锁定，请解锁后重试。"
+        case .deviceBusy: return "设备服务正忙，请先结束其他控制会话。"
+        case .developerImageUnavailable, .developerImageIncompatible: return "本机开发者服务未就绪，请在 Xcode 中检查设备支持。"
+        case .corruptPairingRecord: return "本机配对记录无法读取或保存，未自动删除任何记录。"
+        case .peerAuthenticationFailed: return "本机配对身份验证失败，未建立连接。"
+        case .malformedDeviceAnnouncement, .unsupportedProtocolVersion: return "本机服务信息或协议版本不兼容。"
+        case .deviceOffline, .connectionLost: return "本机服务不可达或连接中断，请检查 Wi-Fi 和本机隧道。"
+        case .secureConnectionFailed: return "无法建立安全连接，请检查本地网络授权和本机开发者服务。"
+        case .mediaStalled, .decoderFailed: return "画面传输或解码失败，未继续操作。"
+        @unknown default: return fallback
+        }
+    }
+
     func enableTunnel() {
         guard mayStart, let view, !view.visualMode || view.visualGoal != nil else { return }
         let liveVideo = view.visualMode
@@ -89,14 +122,40 @@ final class DeviceLabController {
         limit(90, "连接超时，已停止。")
         operation = Task { [weak self] in
             guard let self else { return }
+            var stage = "启用 VPN"
+            var fallback = "系统未完成本机 VPN 配置或授权，请检查 OpenPocket 的 VPN 状态。"
             do {
                 try await tunnel.connect(displayName: "OpenPocket 本机验证")
                 guard generation == id, !Task.isCancelled else { return }
+                // NEVPNStatus.connected can precede the route becoming visible.
+                // Wait only for this destination; never fall back to direct Wi-Fi.
+                stage = "检查本机路由"
+                fallback = "本机 VPN 已启动，但开发者服务路由未就绪。"
+                set(.connecting, "VPN 已启动，正在检查本机路由。")
+                let route = try ConnectionRoute(mode: .localVPN, peer: TunnelConfiguration.standard.deviceAddress)
+                let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+                while VPNRouteCheck.status(for: route) != .tunnel {
+                    guard tunnel.status == .connected, ContinuousClock.now < deadline else {
+                        end(.failed, fallback)
+                        return
+                    }
+                    try await Task.sleep(for: .milliseconds(150))
+                    guard generation == id, !Task.isCancelled else { return }
+                }
+                stage = "初始化本机服务"
+                fallback = "本机连接模块未能初始化。"
                 let local = try Self.localClient(liveVideo: liveVideo)
+                stage = "读取配对记录"
+                fallback = "无法读取本机配对记录。"
                 let paired = try await local.pairedDevices()
                 guard generation == id, !Task.isCancelled else { return }
+                guard tunnel.status == .connected else {
+                    end(.failed, "读取配对记录时本机隧道已断开。")
+                    return
+                }
                 client = local
                 timeout?.cancel()
+                releaseLease()
                 if paired.isEmpty {
                     set(.unpaired, "隧道就绪。请只配对这台 iPhone。")
                 } else if paired.count == 1, let device = paired.first, device.pairingState == .paired {
@@ -106,7 +165,7 @@ final class DeviceLabController {
                     end(.failed, "配对不唯一，未选择任何设备。")
                 }
             } catch {
-                if generation == id { end(.failed, "无法连接本机隧道。请检查网络扩展签名与系统授权。") }
+                if generation == id { end(.failed, stage + "：" + Self.connectionMessage(error, fallback: fallback)) }
             }
         }
     }
@@ -119,25 +178,35 @@ final class DeviceLabController {
             return
         }
         let id = generation
-        set(.pairing, "请在这台手机的“设置 → 隐私与安全性 → 开发者模式”中选择 OpenPocket。")
-        limit(90, "配对未完成，请回到应用重试。")
+        set(.pairing, "请留在本页，核对通知和本地网络权限，等待显示「已可发现」。")
+        limit(90, "未能发布配对服务，请检查本地网络授权和 Wi-Fi。")
         operation = Task { [weak self] in
             guard let self else { return }
             let notifications = UNUserNotificationCenter.current()
             let allowed = (try? await notifications.requestAuthorization(options: [.alert])) ?? false
+            let settings = await notifications.notificationSettings()
             guard generation == id, !Task.isCancelled else { return }
-            canNotify = allowed
+            canNotify = allowed && settings.authorizationStatus == .authorized && settings.alertSetting == .enabled
             do {
                 for try await event in client.pair(PairingRequest()) {
                     guard generation == id, !Task.isCancelled else { return }
+                    guard tunnel.status == .connected else {
+                        end(.failed, "配对时本机隧道已断开，请重新连接。")
+                        return
+                    }
                     switch event {
-                    case .advertising: break
+                    case .advertising:
+                        let hint = canNotify ? "若没有横幅，请切回本页查看配对码。" : "通知横幅不可用，系统要求输入配对码时请切回本页查看。"
+                        set(.pairing, "已可发现。现在前往本机「设置 → 隐私与安全性 → 开发者模式」，选择 OpenPocket。" + hint)
+                        limit(90, "未在时限内完成配对。请等显示「已可发现」后再切到本机设置。")
                     case .waitingForCodeEntry(let code):
                         clearNotice()
                         view?.pairingCode = code.displayValue
+                        set(.pairing, "请记住下方配对码，立即切回本机系统设置输入。不要转发。")
                         showCodeIfNeeded()
                     case .saving:
                         clearNotice()
+                        set(.pairing, "已收到配对确认，正在保存至本机钥匙串。")
                     case .paired(let device):
                         clearNotice()
                         target = device.id
@@ -147,7 +216,12 @@ final class DeviceLabController {
                         return
                     }
                 }
-            } catch { /* Report only a generic status, never pairing data. */ }
+            } catch {
+                if generation == id {
+                    end(.failed, "配对：" + Self.connectionMessage(error, fallback: "未完成配对，请检查本地网络权限和开发者模式。"))
+                }
+                return
+            }
             if generation == id { end(.failed, "未完成配对。请检查开发者模式、Wi-Fi 和本地网络授权。") }
         }
     }
@@ -177,7 +251,12 @@ final class DeviceLabController {
                     observe(opened, id)
                     return
                 }
-            } catch { /* Do not echo transport information or device names. */ }
+            } catch {
+                if generation == id {
+                    end(.failed, "连接画面：" + Self.connectionMessage(error, fallback: "连接失败，请确认开发者服务已就绪。"))
+                }
+                return
+            }
             if generation == id { end(.failed, "无法连接本机。请确认已在此设备准备好开发者服务。") }
         }
     }
@@ -315,7 +394,11 @@ final class DeviceLabController {
             releaseLease()
         case .background:
             background = true
-            if view?.phase == .pairing {
+            if view?.phase == .connecting {
+                // iOS can put us in the background to confirm the VPN
+                // configuration. This phase cannot collect frames or input.
+                acquireLease()
+            } else if view?.phase == .pairing {
                 acquireLease()
                 showCodeIfNeeded()
             } else if view?.phase == .armed, let runtime, inputReady, fresh, tunnel.status == .connected {
@@ -330,7 +413,7 @@ final class DeviceLabController {
                 set(.running, "正在本机核对计算器。")
                 limit(24, "本次验证超时，未确认结果。")
                 runtime.start()
-            } else if let phase = view?.phase, [.starting, .ready, .armed, .connecting].contains(phase) {
+            } else if let phase = view?.phase, [.starting, .ready, .armed].contains(phase) {
                 end(.stopped, "未授权执行，切换应用时已断开。")
             }
         default: break
@@ -366,12 +449,20 @@ final class DeviceLabController {
         let token = "OpenPocket.DeviceLab.pair.\(UUID())"
         notice = token
         Task { [weak self] in
-            guard self?.notice == token else { return }
+            guard self?.notice == token, self?.background == true,
+                  UIApplication.shared.isProtectedDataAvailable else { return }
             let content = UNMutableNotificationContent()
             content.title = "OpenPocket 本机配对"
             content.body = code
             let center = UNUserNotificationCenter.current()
-            try? await center.add(.init(identifier: token, content: content, trigger: nil))
+            do {
+                try await center.add(.init(identifier: token, content: content, trigger: nil))
+            } catch {
+                if self?.notice == token {
+                    self?.canNotify = false
+                    self?.clearNotice(keepCode: true)
+                }
+            }
             if self?.notice != token {
                 center.removePendingNotificationRequests(withIdentifiers: [token])
                 center.removeDeliveredNotifications(withIdentifiers: [token])
