@@ -9,6 +9,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/openpocket-endpoint.XXXXXXXX")
 trap 'rm -f "$work/endpoint-tests"; rmdir "$work"' EXIT
 profile='(version 1) (allow default) (deny network*)'
 /usr/bin/sandbox-exec -p "$profile" xcrun swiftc -swift-version 6 -parse-as-library \
-    "$lab/Host/PairingEndpoint.swift" "$lab/Tests/Pairing/PairingEndpointTests.swift" \
+    "$lab/Host/PairingEndpoint.swift" "$lab/Host/PairingResolution.swift" \
+    "$lab/Tests/Pairing/PairingEndpointTests.swift" \
     -o "$work/endpoint-tests"
 /usr/bin/sandbox-exec -p "$profile" "$work/endpoint-tests"

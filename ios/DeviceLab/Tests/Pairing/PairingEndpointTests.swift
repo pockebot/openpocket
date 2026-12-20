@@ -2,7 +2,26 @@ import Foundation
 
 @main
 enum PairingEndpointTests {
+    @MainActor
+    private static func checkResolution() {
+        // TXT encoding and decoding only: never instantiate a resolver or open a socket.
+        let current = NetService.data(fromTXTRecord: ["name": Data("OpenPocket-A1B2".utf8)])
+        let old = NetService.data(fromTXTRecord: ["name": Data("OpenPocket-A1B1".utf8)])
+        let missing = NetService.data(fromTXTRecord: ["flags": Data("1".utf8)])
+        func classify(_ txt: Data?, port: Int = 53210, label: String = "OpenPocket-A1B2") -> PairingResolution.Result {
+            PairingResolution.classify(expectedPort: 53210, label: label, resolvedPort: port, txt: txt)
+        }
+        precondition(classify(current) == .matched)
+        precondition(classify(old) == .stale)
+        precondition(classify(current, port: 53211) == .stale)
+        precondition(classify(nil) == .unavailable)
+        precondition(classify(missing) == .unavailable)
+        precondition(classify(current, label: "") != .matched)
+        print("PASS: Bonjour match, stale name, stale port, missing TXT, missing name, missing expected label")
+    }
+
     static func main() {
+        checkResolution()
         let suite = "OpenPocket.EndpointTests." + UUID().uuidString
         let store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
