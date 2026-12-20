@@ -388,6 +388,10 @@ enum CalculatorAgentTests {
     }
 
     static func main() async throws {
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--first-step" {
+            await CalculatorReplay.run(target: CommandLine.arguments[2])
+            return
+        }
         CalculatorGoalTests.run()
         DigitGlyphsTests.run()
         try CalculatorColumnsTests.run()
