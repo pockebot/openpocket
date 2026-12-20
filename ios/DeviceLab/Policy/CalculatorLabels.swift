@@ -6,6 +6,38 @@ import Vision
 /// The upstream numeric-grid recognizer ignores words and unrelated labels.
 /// A second, local pass must independently match the readout and controls.
 enum CalculatorLabels {
+    #if !OPENPOCKET_OFFLINE_PROBE
+    // Basic Calculator uses white-on-orange operators which Vision often
+    // omits. Require all five measured button surrounds and their white
+    // glyphs via VisualFrame, and all ten independently recognized digits.
+    static func inspectBasic(_ image: CGImage, layout: VisualFrame) throws
+        -> (CalculatorScreen, [String: ScreenText]) {
+        let aspect = Double(image.width) / Double(image.height)
+        guard let glyphs = DigitGlyphs(image),
+              let display = glyphs.read(in: CGRect(x: 0, y: 0.20, width: 1, height: 0.19)),
+              (0.63...0.97).contains(display.x), (0.27...0.37).contains(display.y),
+              (0.035...0.075).contains(display.bounds.height)
+        else { throw CalculatorAgent.Rejection.display }
+        var readings = [ScreenText(display.text, x: display.x, y: display.y)]
+        for row in 0...3 {
+            for column in 0...2 where row != 3 || column == 1 {
+                try Task.checkCancellation()
+                let x = 0.148 + Double(column) * 0.235
+                let y = 0.557 + Double(row) * 0.235 * aspect
+                let window = CGRect(x: x - 0.09, y: y - 0.04, width: 0.18, height: 0.08)
+                guard let hit = glyphs.read(in: window), hit.text.count == 1,
+                      (0.019...0.058).contains(hit.bounds.height),
+                      layout.permits(key: hit.text, x: hit.x, y: hit.y)
+                else { throw CalculatorAgent.Rejection.layout }
+                readings.append(ScreenText(hit.text, x: hit.x, y: hit.y))
+            }
+        }
+        let labels = try fullLabels(image)
+        return try reconcile(labels, with: readings, aspect: aspect,
+                             measuredOperators: true, supplementary: { try scaledLabels(image) })
+    }
+    #endif
+
     static func recognize(_ image: CGImage) throws -> [VNRecognizedTextObservation] {
         try Task.checkCancellation()
         let request = VNRecognizeTextRequest()
@@ -148,6 +180,7 @@ enum CalculatorLabels {
     }
 
     static func reconcile(_ vision: [ScreenText], with readings: [ScreenText], aspect: Double,
+                          measuredOperators: Bool = false,
                           supplementary: (() throws -> [ScreenText])? = nil)
         throws -> (CalculatorScreen, [String: ScreenText]) {
         guard readings.count == 11, let readout = readings.first, let screen = CalculatorScreen.detect(readings)
@@ -170,13 +203,13 @@ enum CalculatorLabels {
         }
         // Even if the readout was missed, independent whole-frame OCR must
         // corroborate the grid, a clear button and at least one operation.
-        let keys = try check(anchors + readings, screen: screen, aspect: aspect)
+        let keys = try check(anchors + readings, screen: screen, aspect: aspect, measuredOperators: measuredOperators)
         guard keys.count == 10 else { throw CalculatorAgent.Rejection.labels }
         // One independent pass on the very same frame. The original already
         // had to pass every other check; never pool counts or change tap centers.
         if observed.count < 4 {
             guard let supplementary, !observed.isEmpty else { throw CalculatorAgent.Rejection.labels }
-            _ = try reconcile(supplementary(), with: readings, aspect: aspect)
+            _ = try reconcile(supplementary(), with: readings, aspect: aspect, measuredOperators: measuredOperators)
         }
         return (screen, keys)
     }
@@ -255,7 +288,8 @@ enum CalculatorLabels {
     }
 
     @discardableResult
-    static func check(_ labels: [ScreenText], screen: CalculatorScreen, aspect: Double) throws -> [String: ScreenText] {
+    static func check(_ labels: [ScreenText], screen: CalculatorScreen, aspect: Double,
+                      measuredOperators: Bool = false) throws -> [String: ScreenText] {
         guard (0.41...0.59).contains(aspect), (0.105...0.195).contains(screen.sevenX),
               (0.50...0.62).contains(screen.sevenY) else {
             throw CalculatorAgent.Rejection.geometry
@@ -309,7 +343,7 @@ enum CalculatorLabels {
             default: throw CalculatorAgent.Rejection.labels
             }
         }
-        guard display, clear, operation, occupied.contains(17) else { throw CalculatorAgent.Rejection.labels }
+        guard display, clear, operation || measuredOperators, occupied.contains(17) else { throw CalculatorAgent.Rejection.labels }
         return digits
     }
 }

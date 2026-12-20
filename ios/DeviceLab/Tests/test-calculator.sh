@@ -35,5 +35,5 @@ compile_module() {
 compile_module CellUse "$cell/Sources/CellUse"/Phone{Agent,ActionRunner}.swift
 compile_module PhoneProbeCore "$cell/Runtime/Sources/PhoneProbeCore"/Calculator{OCR,Screen}.swift
 "${compiler[@]}" -I "$work" "$work/CellUse.o" "$work/PhoneProbeCore.o" \
-    "$lab/Policy"/*.swift "$lab/Tests"/*.swift -o "$work/calculator-tests" </dev/null
+    "$lab/Policy"/*.swift "$lab/Visual/VisualFrame.swift" "$lab/Tests"/*.swift -o "$work/calculator-tests" </dev/null
 /usr/bin/sandbox-exec -p "$profile" "$work/calculator-tests" "$@"

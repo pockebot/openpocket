@@ -136,6 +136,11 @@ struct CalculatorAgent: PhoneAgent {
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
               image.width == frame.width, image.height == frame.height else { throw Rejection.image }
         try Task.checkCancellation()
+        #if !OPENPOCKET_OFFLINE_PROBE
+        if let layout = try? VisualFrame(png: bytes, width: frame.width, height: frame.height) {
+            return try CalculatorLabels.inspectBasic(image, layout: layout)
+        }
+        #endif
         let read = try CalculatorOCR.read(image)
         let screen: CalculatorScreen
         if let recognized = read.screen {

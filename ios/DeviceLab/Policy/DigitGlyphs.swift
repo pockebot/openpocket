@@ -121,7 +121,10 @@ struct DigitGlyphs {
                 cells[(y + 1) * stride + x + 1] = 1
             }
         }
-        let offsets = [-1, 1, -stride, stride]
+        // Foreground is four-connected. Its complement must be eight-connected:
+        // diagonal corners in a curved stroke (e.g. the 5 key) are not holes.
+        let edges = [-1, 1, -stride, stride]
+        let background = edges + [-stride - 1, -stride + 1, stride - 1, stride + 1]
         var count = 0, holes = [Double]()
         for seed in cells.indices where cells[seed] != 2 {
             let kind = cells[seed]
@@ -130,7 +133,7 @@ struct DigitGlyphs {
             while let index = stack.popLast() {
                 area += 1
                 sumY += index / stride
-                for offset in offsets {
+                for offset in kind == 1 ? edges : background {
                     let next = index + offset
                     guard cells.indices.contains(next), cells[next] == kind else { continue }
                     cells[next] = 2
@@ -206,7 +209,7 @@ struct DigitGlyphs {
     /// Confusable letters only veto readings, never stand in for a number.
     private static let templates: [(String, Mask)] = {
         var bank = [(String, Mask)]()
-        for size: CGFloat in [48, 64, 96, 128, 160] {
+        for size: CGFloat in [48, 64, 96, 108, 111, 112, 128, 160, 196, 198] {
             var faces = ["HelveticaNeue", "Menlo-Regular", "Monaco", "Helvetica"].map {
                 CTFontCreateWithName($0 as CFString, size, nil)
             }
