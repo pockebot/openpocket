@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { verify } from "./offline-receipt.mjs";
@@ -8,7 +11,7 @@ const now = 1800000000000;
 const runID = "00000000-0000-4000-8000-000000000001";
 const opts = { version: "0.3.1", build: "5", since: now - 1000 };
 const report = changes => JSON.stringify({
-    acceptedTaps: 2, build: "5", observations: 3, reason: "verified",
+    acceptedTaps: 2, build: "5", failureStage: undefined, observations: 3, reason: "verified",
     runID, timestampMs: now, verified: true, version: "0.3.1", ...changes
 });
 
@@ -33,6 +36,44 @@ test("an interrupted or failed run cannot count as verified", () => {
         { reason: "failed" }, { verified: "true" }, { acceptedTaps: 1 },
         { observations: 2 }, { observations: "3" }, { reason: "armed", verified: false }
     ]) assert.equal(verify(report(changes), opts, now), "inconsistent");
+});
+
+test("only failed runs can report a known stage; older failures remain readable", () => {
+    const failure = { reason: "failed", verified: false, observations: 1, acceptedTaps: 0 };
+    const verbose = { ...opts, showStage: true };
+    assert.equal(verify(report(failure), verbose, now), "failed");
+    for (const failureStage of ["sequence", "stale", "geometry", "image", "layout", "labels", "display",
+        "header", "readoutGlyph", "keyGlyph", "vision", "confidence", "conflict", "insufficient", "clearKey", "unknown"]) {
+        const body = report({ ...failure, failureStage });
+        assert.equal(verify(body, opts, now), "failed");
+        assert.equal(verify(body, verbose, now), "failed: " + failureStage);
+    }
+    for (const failureStage of ["", "image\n", "private", "toString", null, false, ["image"], {}])
+        assert.equal(verify(report({ ...failure, failureStage }), verbose, now), "inconsistent");
+    for (const reason of ["armed", "verified", "stopped"]) {
+        const changes = reason === "verified" ? {} : { ...failure, reason, observations: 0 };
+        assert.equal(verify(report({ ...changes, failureStage: "image" }), verbose, now), "inconsistent");
+    }
+    const valid = report({ ...failure, failureStage: "image" });
+    assert.equal(verify(valid.replace('"failureStage":"image"', '"failureStage":"other","failureStage":"image"'),
+        verbose, now), "format");
+    assert.equal(verify(valid, verbose, now + 300001), "stale");
+});
+
+test("CLI prints only validated failure stages and never marks them successful", t => {
+    const directory = mkdtempSync(join(tmpdir(), "offline-receipt-"));
+    const file = join(directory, "report.json");
+    t.after(() => { unlinkSync(file); rmdirSync(directory); });
+    const tool = fileURLToPath(new URL("offline-receipt.mjs", import.meta.url));
+    for (const [failureStage, result] of [["header", "failed: header"], ["private", "inconsistent"]]) {
+        const timestampMs = Date.now();
+        writeFileSync(file, report({ timestampMs, failureStage, reason: "failed", verified: false }));
+        const run = spawnSync(process.execPath, [tool, file, "--version", opts.version, "--build",
+            opts.build, "--since", String(timestampMs - 1000)], { encoding: "utf8" });
+        assert.equal(run.status, 1);
+        assert.equal(run.stdout, "");
+        assert.equal(run.stderr, "FAIL: offline app report: " + result + "\n");
+    }
 });
 
 test("reject extra content, duplicates and malformed bodies", () => {

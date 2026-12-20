@@ -6,9 +6,14 @@ import { pathToFileURL } from "node:url";
 
 const fields = ["acceptedTaps", "build", "observations", "reason", "runID",
     "timestampMs", "verified", "version"];
+const stagedFields = [...fields, "failureStage"].sort();
+const failureStages = new Set([
+    "sequence", "stale", "geometry", "image", "layout", "labels", "display", "header",
+    "readoutGlyph", "keyGlyph", "vision", "confidence", "conflict", "insufficient", "clearKey", "unknown"
+]);
 const uuid = /^[0-9A-F]{8}-(?:[0-9A-F]{4}-)4[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}$/;
 
-export function verify(raw, { version, build, since, run }, now = Date.now()) {
+export function verify(raw, { version, build, since, run, showStage = false }, now = Date.now()) {
     if (!Number.isSafeInteger(since) || since <= 0 || since > now ||
         typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version) ||
         typeof build !== "string" || !/^[1-9]\d*$/.test(build) ||
@@ -18,7 +23,8 @@ export function verify(raw, { version, build, since, run }, now = Date.now()) {
     try { record = JSON.parse(raw); } catch { return "format"; }
     // Only the writer's sorted serialization is allowed. Reject duplicate
     // keys, unexpected fields, escaped aliases and trailing content.
-    if (!record || Object.keys(record).join() !== fields.join() ||
+    const staged = record != null && Object.hasOwn(record, "failureStage");
+    if (!record || JSON.stringify(Object.keys(record)) !== JSON.stringify(staged ? stagedFields : fields) ||
         JSON.stringify(record) !== raw) return "format";
     if (record.version !== version || record.build !== build) return "version";
     if (typeof record.runID !== "string" || !uuid.test(record.runID) ||
@@ -29,9 +35,10 @@ export function verify(raw, { version, build, since, run }, now = Date.now()) {
     if (!Number.isInteger(observations) || observations < 0 || observations > 3 ||
         !Number.isInteger(acceptedTaps) || acceptedTaps < 0 || acceptedTaps > 2 ||
         acceptedTaps > observations || !["verified", "failed", "stopped", "armed"].includes(reason) ||
+        (staged && (reason !== "failed" || !failureStages.has(record.failureStage))) ||
         verified !== (reason === "verified") || (reason === "armed" && observations !== 0) ||
         (verified && (observations !== 3 || acceptedTaps !== 2))) return "inconsistent";
-    return reason;
+    return staged && showStage ? "failed: " + record.failureStage : reason;
 }
 
 function check(args) {
@@ -42,7 +49,7 @@ function check(args) {
     try {
         const stat = lstatSync(file);
         if (!stat.isFile() || stat.size > 1024) return "file";
-        return verify(readFileSync(file, "utf8"), { version, build, since: Number(since), run });
+        return verify(readFileSync(file, "utf8"), { version, build, since: Number(since), run, showStage: true });
     } catch { return "file"; }
 }
 
