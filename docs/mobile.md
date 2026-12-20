@@ -15,7 +15,7 @@
 - **Android 0.3.1 (6)，历史候选包**：`output/mobile/android/Build6/OpenPocket-Android.apk`，更新授权校验和授权码失效处理，仅离线验证。第 5、6、7 版同包名、同签名，无法并装；三版均未验证真实 ChatGPT 账户登录或在线模型推理。
 - **iOS 标准版 0.2.3 (2)**：`output/mobile/ios/OpenPocket-iOS.ipa`，曾在 iPhone 16 Pro / iOS 27.4 上通过九项冷启动自检。用于下方本地任务和系统交接，不会跨应用点按。
 - **iOS [诊断版 0.2.4](../ios/DeviceLab/OnPhone/README.md)**：只检查合成图与本机模型，不向其他应用发送输入。第 6、7 版两种图源均未通过；第 8 版仅随包参考图通过。第 9 版前两次没有完整回执，后续目标 32 的运行取得回执：冷启动自检 9/9，手机渲染图第 0 步、随包图第 1 步均因标签检查失败而停止，本机模型不可用。详见[各版验收记录](mobile-acceptance.md)。
-- **iOS [控制版 0.3.1 (11)](../ios/DeviceLab/README.md)**：单包内置 Packet Tunnel。主程序和扩展签名均覆盖这台 iPhone 16 Pro，安装和冷启动自检 9/9 已通过。开发签名包位于本机 `output/mobile/ios-control/Build11/OpenPocket-iOS-Control.ipa`，不随 Git 分发。本机已配对。Xcode 27.3 准备设备后，画面和输入就绪检查已通过；手机端点按另验。标准版、诊断版和控制版使用同一应用标识，不能并装。
+- **iOS [控制版 0.3.1 (12)](../ios/DeviceLab/README.md)**：单包内置 Packet Tunnel。主程序和扩展签名均覆盖这台 iPhone 16 Pro，安装和冷启动自检 9/9 已通过。开发签名包位于本机 `output/mobile/ios-control/Build12/OpenPocket-iOS-Control.ipa`，不随 Git 分发。本机已配对。Xcode 27.3 准备设备后，画面和输入就绪检查已通过；手机端点按另验。标准版、诊断版和控制版使用同一应用标识，不能并装。
 
 ### iOS 单包控制实验：两个模式如何区分
 
